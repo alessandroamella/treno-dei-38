@@ -1,3 +1,5 @@
+import { Trip as GTFSTrip } from "gtfs-types";
+
 interface Corsa {
     id: string;
     linea: string;
@@ -9,6 +11,7 @@ interface Corsa {
     numPasseggeri: number | null;
     prossimaFermata: string | null;
     tempoReale: boolean;
+    trip?: GTFSTrip;
 }
 
 export default Corsa;
