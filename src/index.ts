@@ -319,7 +319,7 @@ app.all('/*all', (_req, res) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 const server = app.listen(PORT, () => {
-    logger.info(`Server started on port ${PORT}`);
+    logger.info(`Server started at http://localhost:${PORT}`);
 });
 
 let lastPosition: Position;

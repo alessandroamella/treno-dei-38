@@ -15,7 +15,7 @@ const trainDateModal = new bootstrap.Modal(
 
 document
     .querySelector('.cerca-fermata-modal')
-    .addEventListener('hidden.bs.modal', (_event) => {
+    .addEventListener('hidden.bs.modal', () => {
         // document.getElementById("gps-status").innerHTML = "";
         document.getElementById('nome-fermata-input').value = '';
     });
@@ -47,7 +47,7 @@ const selectedTrainDates = {};
 
 let mapboxAccessToken;
 
-async function _getMapboxAccessToken() {
+async function getMapboxAccessToken() {
     if (mapboxAccessToken) return mapboxAccessToken;
     try {
         const { data } = await axios.get('/config/mapbox');
@@ -59,7 +59,7 @@ async function _getMapboxAccessToken() {
     }
 }
 
-async function _fetchTrainDateOptions(numTrenoValue) {
+async function fetchTrainDateOptions(numTrenoValue) {
     try {
         return (
             await axios.get('/treno/opzioni', {
@@ -74,14 +74,14 @@ async function _fetchTrainDateOptions(numTrenoValue) {
     }
 }
 
-function _relativeDayLabel(date) {
+function relativeDayLabel(date) {
     if (dateFns.isSameDay(date, new Date())) return 'Oggi';
     if (dateFns.isSameDay(date, dateFns.addDays(new Date(), -1))) return 'Ieri';
     if (dateFns.isSameDay(date, dateFns.addDays(new Date(), 1))) return 'Domani';
     return dateFns.format(date, 'DD/MM');
 }
 
-function _renderTrainDateModal(numTrenoValue, idOrigine, options) {
+function renderTrainDateModal(numTrenoValue, idOrigine, options) {
     const body = document.getElementById('train-date-modal-body');
 
     if (!options || options.length === 0) {
@@ -97,7 +97,7 @@ function _renderTrainDateModal(numTrenoValue, idOrigine, options) {
                 const date = new Date(Number(o.dataPartenzaMs));
                 const label = isNaN(date.valueOf())
                     ? o.dataPartenzaMs
-                    : `${_relativeDayLabel(date)} ${dateFns.format(
+                    : `${relativeDayLabel(date)} ${dateFns.format(
                         date,
                         'HH:mm'
                     )}`;
@@ -131,8 +131,8 @@ async function openTrainDateModal(numTrenoValue, idOrigine) {
     body.innerHTML = loadingHTML;
     trainDateModal.show();
 
-    const options = await _fetchTrainDateOptions(numTrenoValue);
-    _renderTrainDateModal(numTrenoValue, idOrigine, options);
+    const options = await fetchTrainDateOptions(numTrenoValue);
+    renderTrainDateModal(numTrenoValue, idOrigine, options);
 }
 
 async function treno(numTreno, idOrigine, dataPartenzaMs) {
@@ -141,9 +141,9 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
     let selectedDate = dataPartenzaMs || selectedTrainDates[numTrenoValue];
     if (!selectedDate) {
-        const options = await _fetchTrainDateOptions(numTrenoValue);
+        const options = await fetchTrainDateOptions(numTrenoValue);
         if (options && options.length > 1) {
-            _renderTrainDateModal(numTrenoValue, idOrigine, options);
+            renderTrainDateModal(numTrenoValue, idOrigine, options);
             return;
         }
         if (options && options.length === 1) {
@@ -199,7 +199,7 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
     document.getElementById('ora-ultimo-rilevamento').textContent =
         oraUltimoRilevamento
-            ? _formattaData(oraUltimoRilevamento)
+            ? formattaData(oraUltimoRilevamento)
             : 'non so quando';
 
     document.getElementById('stazione-ultimo-rilevamento').textContent =
@@ -226,16 +226,16 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
         p.classList.add('m-0');
 
         const span = document.createElement('span');
-        span.textContent = _formattaData(f.dataEffettiva || f.dataProgrammata);
+        span.textContent = formattaData(f.dataEffettiva || f.dataProgrammata);
         span.style.float = 'right';
         p.appendChild(span);
 
         if (
             f.dataEffettiva &&
-            _formattaData(f.dataProgrammata) !== _formattaData(f.dataEffettiva)
+            formattaData(f.dataProgrammata) !== formattaData(f.dataEffettiva)
         ) {
             const span = document.createElement('span');
-            span.textContent = _formattaData(f.dataProgrammata);
+            span.textContent = formattaData(f.dataProgrammata);
             span.style.float = 'right';
             span.style.textDecoration = 'line-through';
             span.style.fontWeight = 400;
@@ -262,12 +262,12 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
     document.getElementById('treno-ultimo-aggiornamento').style.display =
         'block';
-    document.getElementById('treno-update').textContent = _formattaData(
+    document.getElementById('treno-update').textContent = formattaData(
         new Date()
     );
 
     document.getElementById('treno-card').scrollIntoView();
-    _refresh();
+    refresh();
 }
 
 /**
@@ -365,8 +365,8 @@ function setTperBus(c, card) {
                 c.trip.trip_id,
                 c.arrivoTempoReale && c.arrivoProgrammato
                     ? dateFns.differenceInMinutes(
-                        _parseHHMM(c.arrivoTempoReale),
-                        _parseHHMM(c.arrivoProgrammato)
+                        parseHHMM(c.arrivoTempoReale),
+                        parseHHMM(c.arrivoProgrammato)
                     )
                     : 0
             );
@@ -397,7 +397,7 @@ function addCorseToBusCard(data, cardNum = 1, agency = 'seta') {
 
     console.log('corse', { data, agency });
     for (const c of data) {
-        const dataArrivo = _parseHHMM(
+        const dataArrivo = parseHHMM(
             c.arrivoTempoReale || c.arrivoProgrammato
         );
 
@@ -418,7 +418,7 @@ function addCorseToBusCard(data, cardNum = 1, agency = 'seta') {
 
         const mins = dateFns.differenceInMinutes(
             dataArrivo,
-            _parseHHMM(_formattaData(new Date(), false))
+            parseHHMM(formattaData(new Date(), false))
         );
         card.querySelector('.bus-arrivo').textContent =
             (Math.trunc(mins / 60) > 0 ? `${Math.trunc(mins / 60)}h ` : '') +
@@ -462,7 +462,7 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
     // tripModal.hide();
     isLoading = true; // use this externally
 
-    if (!nomeFermata) await _infoFermata(fermata, cardNum);
+    if (!nomeFermata) await infoFermata(fermata, cardNum);
 
     if (busInterval[cardNum]) {
         clearInterval(busInterval[cardNum]);
@@ -497,9 +497,9 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
 
     document.getElementById(`fermata-bus-${cardNum}`).value = fermataValue;
     document.getElementById(`bus-update-${cardNum}`).textContent =
-        _formattaData(new Date());
+        formattaData(new Date());
     document.getElementById(`bus-${cardNum}-card`).scrollIntoView();
-    _refresh();
+    refresh();
 
     if (busInterval[cardNum]) {
         clearInterval(busInterval[cardNum]);
@@ -533,7 +533,7 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
  * @param {string} fermata
  * @param {number} cardNum
  */
-async function _infoFermata(stopId, cardNum) {
+async function infoFermata(stopId, cardNum) {
     document.getElementById(`nome-corsia-${cardNum}`).innerHTML = loadingHTML;
 
     /** @type {Fermata} */
@@ -599,7 +599,7 @@ function resultHandlerBS(config, elem) {
     }
 }
 
-function _clockEmoji(a) {
+function clockEmoji(a) {
     let d = ~~((a.getHours() % 12) * 2 + a.getMinutes() / 30 + 0.5);
     d += d < 2 ? 24 : 0;
     return String.fromCharCode(55357, 56655 + (d % 2 ? 23 + d : d) / 2);
@@ -683,7 +683,7 @@ async function fermate(fermata) {
     `;
     modal.show();
 
-    _refresh();
+    refresh();
 }
 /** @param {{id: string, nome: string}} stazione */
 async function tabellone(stazione) {
@@ -727,9 +727,9 @@ async function tabellone(stazione) {
                     }, '${e.idOrigine}');"><strong>${e.treno}</strong> ${e.destinazione
                     } <span class="modal-ritardo">${e.ritardo > 0
                         ? `+${e.ritardo}m`
-                        : `${_clockEmoji(new Date(e.orarioArrivo))}👌`
+                        : `${clockEmoji(new Date(e.orarioArrivo))}👌`
                     }</span>
-                    <span class="float-end">${_formattaData(
+                    <span class="float-end">${formattaData(
                         e.orarioArrivo
                     )}</span>
                     </li>
@@ -740,7 +740,7 @@ async function tabellone(stazione) {
     `;
     modal.show();
 
-    _refresh();
+    refresh();
 }
 
 /**
@@ -815,8 +815,8 @@ async function loadTrips(line, tripId, minutesDelay) {
     // this is terrible but we have to make it work
     data = data.map((e) => ({
         ...e,
-        realTime: _formattaData(
-            dateFns.addMinutes(_parseHHMM(e.scheduledTime), minutesDelay),
+        realTime: formattaData(
+            dateFns.addMinutes(parseHHMM(e.scheduledTime), minutesDelay),
             false
         ),
     }));
@@ -839,10 +839,10 @@ async function loadTrips(line, tripId, minutesDelay) {
                     <span class="float-end">${e.realTime &&
                         e.realTime !== e.scheduledTime &&
                         transited
-                        ? `<span style="text-decoration: line-through;" class="me-1">${_formattaData(
-                            _parseHHMM(e.scheduledTime)
+                        ? `<span style="text-decoration: line-through;" class="me-1">${formattaData(
+                            parseHHMM(e.scheduledTime)
                         )}</span><span style="font-weight: 600;">${
-                        // _parseHHMM(
+                        // parseHHMM(
                         e.realTime
                         //   )
                         }</span>`
@@ -850,7 +850,7 @@ async function loadTrips(line, tripId, minutesDelay) {
                             ? ''
                             : 'font-weight: 600;'
                         }">${
-                        // _formattaData(_parseHHMM(
+                        // formattaData(parseHHMM(
                         e.scheduledTime
                         // ))
                         }</span>`
@@ -865,7 +865,7 @@ async function loadTrips(line, tripId, minutesDelay) {
 
     isViewingTripModal = false;
 
-    _refresh();
+    refresh();
 }
 
 // biome-ignore lint/correctness/noUnusedVariables: chiamata da HTML
@@ -874,11 +874,11 @@ function trenoModal(numTreno, idOrigine) {
     modal.hide();
 }
 
-function _formattaData(data, s) {
+function formattaData(data, s) {
     return dateFns.format(new Date(data), s ? 'HH:mm:ss' : 'HH:mm');
 }
 
-function _parseHHMM(hhmmStr) {
+function parseHHMM(hhmmStr) {
     return dateFns.parse(
         dateFns.format(new Date(), 'YYYY-MM-DD ') + hhmmStr,
         'YYYY-MM-DD HH:mm',
@@ -886,8 +886,8 @@ function _parseHHMM(hhmmStr) {
     );
 }
 
-function _dataBolide(date) {
-    return `bolide alle ${date ? _formattaData(date, true) : 'boh'}`;
+function dataBolide(date) {
+    return `bolide alle ${date ? formattaData(date, true) : 'boh'}`;
 }
 
 const bolideIcon = L.icon({
@@ -899,11 +899,11 @@ const bolideIcon = L.icon({
 
 let map;
 
-async function _connettiGps() {
+async function connettiGps() {
     if (socket) await disconnettiGps();
     console.log('connettiGps socket:', socket);
 
-    const token = await _getMapboxAccessToken();
+    const token = await getMapboxAccessToken();
     if (!token) {
         alert('Token Mapbox non disponibile');
         return;
@@ -941,18 +941,18 @@ async function _connettiGps() {
             map.panTo(new L.LatLng(lat, lon));
 
             marker = L.marker([lat, lon], { icon: bolideIcon }).addTo(map);
-            marker.bindPopup(_dataBolide(date));
+            marker.bindPopup(dataBolide(date));
             marker.openPopup();
 
             document.getElementById('c3-update-div').style.display = 'block';
-            document.getElementById('c3-update').textContent = _formattaData(
+            document.getElementById('c3-update').textContent = formattaData(
                 date,
                 true
             );
 
             firstRender = false;
         } else {
-            marker.setPopupContent(_dataBolide(date));
+            marker.setPopupContent(dataBolide(date));
 
             const newLatLng = new L.LatLng(lat, lon);
             marker.setLatLng(newLatLng);
@@ -976,7 +976,7 @@ async function disconnettiGps() {
 document.getElementById;
 
 let tArr = [];
-function _refresh() {
+function refresh() {
     const tooltipTriggerList = [].slice.call(
         document.querySelectorAll('[data-bs-toggle="tooltip"]')
     );
@@ -986,7 +986,7 @@ function _refresh() {
     );
 }
 
-document.getElementById('numero-treno').addEventListener('change', (_e) => {
+document.getElementById('numero-treno').addEventListener('change', () => {
     treno();
 });
 document.getElementById('train-date-button').addEventListener('click', () => {
@@ -1071,9 +1071,9 @@ document.getElementById('from-gps')?.addEventListener('click', async (e) => {
 });
 
 function isBefore(hhmmStr, before) {
-    const thisDate = _parseHHMM(hhmmStr);
+    const thisDate = parseHHMM(hhmmStr);
     if (before) {
-        const beforeDate = _parseHHMM(before);
+        const beforeDate = parseHHMM(before);
         if (dateFns.isBefore(thisDate, beforeDate)) {
             // the date before is after this one, it means it's the next day
             return dateFns.isBefore(dateFns.addDays(new Date(), 1), thisDate);
@@ -1094,7 +1094,7 @@ function isBefore(hhmmStr, before) {
 /**
  * @returns {Promise<News[]|null>} - A Promise that resolves to an object containing the news data or null in case of an error.
  */
-async function _fetchNews() {
+async function fetchNews() {
     try {
         const { data } = await axios.get('/news');
         return data;
@@ -1105,7 +1105,7 @@ async function _fetchNews() {
 }
 
 async function notizie() {
-    const news = await _fetchNews();
+    const news = await fetchNews();
     if (!news) {
         document.getElementById('ultime-notizie').innerHTML =
             '😔 Errore nel caricamento delle notizie';
@@ -1370,7 +1370,7 @@ function refreshPopovers() {
     const popoverTriggerList = document.querySelectorAll(
         '[data-bs-toggle="popover"]'
     );
-    const _popoverList = [...popoverTriggerList].map(
+    const popoverList = [...popoverTriggerList].map(
         (popoverTriggerEl) => new bootstrap.Popover(popoverTriggerEl)
     );
 }
