@@ -45,6 +45,20 @@ setTimeout(() => {
 
 const selectedTrainDates = {};
 
+let mapboxAccessToken;
+
+async function _getMapboxAccessToken() {
+    if (mapboxAccessToken) return mapboxAccessToken;
+    try {
+        const { data } = await axios.get('/config/mapbox');
+        mapboxAccessToken = data?.accessToken || null;
+        return mapboxAccessToken;
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        return null;
+    }
+}
+
 async function _fetchTrainDateOptions(numTrenoValue) {
     try {
         return (
@@ -889,6 +903,12 @@ async function _connettiGps() {
     if (socket) await disconnettiGps();
     console.log('connettiGps socket:', socket);
 
+    const token = await _getMapboxAccessToken();
+    if (!token) {
+        alert('Token Mapbox non disponibile');
+        return;
+    }
+
     if (!map) {
         map = L.map('map').setView([44.56384, 11.03409], 15);
         L.tileLayer(
@@ -900,8 +920,7 @@ async function _connettiGps() {
                 id: 'mapbox/streets-v11',
                 tileSize: 512,
                 zoomOffset: -1,
-                accessToken:
-                    '***REMOVED***',
+                accessToken: token,
             }
         ).addTo(map);
         console.log('map', map);

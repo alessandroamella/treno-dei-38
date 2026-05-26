@@ -38,6 +38,16 @@ app.get('/', (_req, res) => {
     res.sendFile(path.join(process.cwd(), './index.html'));
 });
 
+app.get('/config/mapbox', (_req, res) => {
+    const { MAPBOX_ACCESS_TOKEN } = process.env;
+    if (!MAPBOX_ACCESS_TOKEN) {
+        logger.error('Env MAPBOX_ACCESS_TOKEN non specificata');
+        return res.sendStatus(500);
+    }
+
+    return res.json({ accessToken: MAPBOX_ACCESS_TOKEN });
+});
+
 app.get('/treno', async (req, res) => {
     let treno = req.query.treno;
     if (typeof treno !== 'string') treno = '2463';
