@@ -3,7 +3,7 @@ import { Agent } from 'node:https';
 import path from 'node:path';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
-import Fuse, { type FuseResult } from 'fuse.js';
+import Fuse, { type FuseResult, type IFuseOptions } from 'fuse.js';
 import moment, { type Moment } from 'moment';
 import type Corsa from '../interfaces/Corsa';
 import type News from '../interfaces/News';
@@ -17,10 +17,42 @@ import { isStop } from './Stop';
 
 class Seta {
     private static fermate: Stop[] | null = null;
+    private static fermateFuse: Fuse<Stop> | null = null;
+    private static fermateFuseOptions: IFuseOptions<Stop> = {
+        includeScore: true,
+        keys: [
+            {
+                name: 'stopName',
+                weight: 0.3,
+            },
+            {
+                name: 'stopId',
+                weight: 0.7,
+            },
+        ],
+        shouldSort: false,
+    };
 
     private static newsUrl = 'https://www.setaweb.it/mo/news';
     private static newsCache: News[] | null = null;
     private static newsCacheDate: Moment | null = null;
+
+    private static _buildFermateFuse(): void {
+        if (!Seta.fermate) {
+            Seta.fermateFuse = null;
+            return;
+        }
+
+        const index = Fuse.createIndex(
+            Seta.fermateFuseOptions.keys || [],
+            Seta.fermate
+        );
+        Seta.fermateFuse = new Fuse(
+            Seta.fermate,
+            Seta.fermateFuseOptions,
+            index
+        );
+    }
 
     public async caricaCorse(stopId: string): Promise<Corsa[] | null> {
         let data: RawData | RawError;
@@ -118,6 +150,7 @@ class Seta {
             // );
             logger.debug('Fermate SETA caricate');
             Seta.fermate = obj;
+            Seta._buildFermateFuse();
             return true;
         } catch (err) {
             printError('Error while reading stops', err);
@@ -147,25 +180,13 @@ class Seta {
         }
 
         logger.debug(`Cerco fermata fuzzy ${nome}`);
+        if (!Seta.fermateFuse) {
+            Seta._buildFermateFuse();
+        }
 
-        const options = {
-            includeScore: true,
-            keys: [
-                {
-                    name: 'stopName',
-                    weight: 0.3,
-                },
-                {
-                    name: 'stopId',
-                    weight: 0.7,
-                },
-            ],
-            shouldSort: false,
-        };
+        if (!Seta.fermateFuse) return [];
 
-        const fuse = new Fuse(Seta.fermate as Stop[], options);
-
-        return fuse.search(nome);
+        return Seta.fermateFuse.search(nome);
     }
 
     public async getNews(): Promise<News[] | null> {

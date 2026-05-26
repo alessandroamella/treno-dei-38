@@ -1,5 +1,5 @@
 import axios, { type AxiosResponse } from 'axios';
-import Fuse, { type FuseResult } from 'fuse.js';
+import Fuse, { type FuseResult, type IFuseOptions } from 'fuse.js';
 import type { Stop as GTFSStop, Trip as GTFSTrip } from 'gtfs-types';
 import JSZip from 'jszip';
 import moment, { type Moment } from 'moment-timezone';
@@ -77,6 +77,21 @@ class Tper {
     private static _fermate: TperStop[] | null = null;
     private static isCaching: boolean = false;
     private static cacheDate: Moment | null = null;
+    private static fermateFuse: Fuse<TperStop> | null = null;
+    private static fermateFuseOptions: IFuseOptions<TperStop> = {
+        includeScore: true,
+        keys: [
+            {
+                name: 'stopName',
+                weight: 0.3,
+            },
+            {
+                name: 'stopId',
+                weight: 0.7,
+            },
+        ],
+        shouldSort: false,
+    };
 
     private static gtfsDatabase = GTFSDatabase.getInstance();
 
@@ -104,6 +119,23 @@ class Tper {
     private static get fermate(): TperStop[] | null {
         if (Tper._isCacheOutdated()) Tper._cacheStops();
         return Tper._fermate;
+    }
+
+    private static _buildFermateFuse(): void {
+        if (!Tper._fermate) {
+            Tper.fermateFuse = null;
+            return;
+        }
+
+        const index = Fuse.createIndex(
+            Tper.fermateFuseOptions.keys || [],
+            Tper._fermate
+        );
+        Tper.fermateFuse = new Fuse(
+            Tper._fermate,
+            Tper.fermateFuseOptions,
+            index
+        );
     }
 
     private static async _getTripsForRoute(
@@ -380,6 +412,7 @@ class Tper {
                         routes: e[1].routes,
                     }) as TperStop
             );
+            Tper._buildFermateFuse();
             // Use this for DEBUG only
             // fs.writeFileSync(
             //     path.join(process.cwd(), "tper_stops_cached.debug.json"),
@@ -429,25 +462,13 @@ class Tper {
         }
 
         logger.debug(`Cerco fermata fuzzy ${nome}`);
+        if (!Tper.fermateFuse) {
+            Tper._buildFermateFuse();
+        }
 
-        const options = {
-            includeScore: true,
-            keys: [
-                {
-                    name: 'stopName',
-                    weight: 0.3,
-                },
-                {
-                    name: 'stopId',
-                    weight: 0.7,
-                },
-            ],
-            shouldSort: false,
-        };
+        if (!Tper.fermateFuse) return [];
 
-        const fuse = new Fuse(Tper.fermate as TperStop[], options);
-
-        return fuse.search(nome);
+        return Tper.fermateFuse.search(nome);
     }
 
     private static _mapToNews(items: TperNewsItem[]): News[] {

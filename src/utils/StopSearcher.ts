@@ -65,31 +65,33 @@ export default class StopSearcher {
 
         const _stops: StopResult[] = stops.map((e) => e.item);
 
-        const _searchedStops: SearchedStop[] = [];
-
-        for (const stop of _stops) {
-            let found = false;
-            if (removeDuplicatesByName) {
-                const _stop = _searchedStops.find(
-                    (e) =>
-                        e.stopName.toLowerCase() ===
-                        stop.stopName.toLowerCase() /* && e.agency === stop.agency */
-                );
-                found = !!_stop;
-                if (_stop) {
-                    _stop.stops.push(stop);
-                }
-            }
-            if (!found) {
-                _searchedStops.push({
-                    stopName: stop.stopName,
-                    // agency: stop.agency,
-                    stops: [stop],
-                });
-            }
+        if (!removeDuplicatesByName) {
+            return _stops.map((stop) => ({
+                stopName: stop.stopName,
+                // agency: stop.agency,
+                stops: [stop],
+            }));
         }
 
-        return _searchedStops;
+        const stopMap = new Map<string, SearchedStop>();
+
+        for (const stop of _stops) {
+            const key = stop.stopName.toLowerCase();
+            const existing = stopMap.get(key);
+
+            if (existing) {
+                existing.stops.push(stop);
+                continue;
+            }
+
+            stopMap.set(key, {
+                stopName: stop.stopName,
+                // agency: stop.agency,
+                stops: [stop],
+            });
+        }
+
+        return Array.from(stopMap.values());
     }
 
     public async findById({
