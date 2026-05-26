@@ -9,9 +9,15 @@ import type OutputFormattato from './OutputFormattato';
 import type StatoTreno from './StatoTreno';
 import type Stazione from './Stazione';
 
+export interface TrenitaliaDateOption {
+    stazionePartenza: string;
+    dataPartenzaMs: string;
+}
+
 class Trenitalia {
     readonly numeroTreno: string;
     readonly idOrigine?: string;
+    readonly dataPartenzaMsOverride?: string;
 
     private stazionePartenza: string | null = null;
     private dataPartezaMs: string | null = null;
@@ -21,9 +27,14 @@ class Trenitalia {
     private static newsCache: News[] | null = null;
     private static newsCacheDate: Moment | null = null;
 
-    constructor(numeroTreno: string, idOrigine?: string) {
+    constructor(
+        numeroTreno: string,
+        idOrigine?: string,
+        dataPartenzaMsOverride?: string
+    ) {
         this.numeroTreno = numeroTreno;
         this.idOrigine = idOrigine;
+        this.dataPartenzaMsOverride = dataPartenzaMsOverride;
     }
 
     public static isStatoTreno = (v: unknown): v is StatoTreno => {
@@ -40,42 +51,37 @@ class Trenitalia {
             return true;
         }
 
-        let data: string;
-        try {
-            data = (
-                await axios.get(
-                    'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/cercaNumeroTrenoTrenoAutocomplete/' +
-                        this.numeroTreno
-                )
-            ).data;
-        } catch (err) {
-            printError(
-                `Error while loading train ${this.numeroTreno} data`,
-                err
-            );
-            return false;
-        }
-
-        if (!data) {
+        const mapped = await Trenitalia.getDateOptions(this.numeroTreno);
+        if (!mapped || mapped.length === 0) {
             printError(`No data returned for train ${this.numeroTreno}`);
             return false;
         }
 
-        const risultati = (data as string).trim().split('\n');
-        const mapped = risultati
-            .map((r) => r.split('|')[1].split('-').slice(1))
-            .map((r) => ({
-                stazionePartenza: r[0],
-                dataPartenzaMs: r[1],
-            }));
-
-        const { stazionePartenza, dataPartenzaMs } =
+        const selected =
+            (this.dataPartenzaMsOverride &&
+                mapped.find(
+                    (e) => e.dataPartenzaMs === this.dataPartenzaMsOverride
+                )) ||
             (this.idOrigine &&
                 mapped.find((e) => e.stazionePartenza === this.idOrigine)) ||
             mapped[0];
 
-        this.stazionePartenza = stazionePartenza;
-        this.dataPartezaMs = dataPartenzaMs;
+        if (!selected) {
+            printError(`No selection possible for train ${this.numeroTreno}`);
+            return false;
+        }
+
+        if (
+            this.dataPartenzaMsOverride &&
+            selected.dataPartenzaMs !== this.dataPartenzaMsOverride
+        ) {
+            logger.warn(
+                `Requested date ${this.dataPartenzaMsOverride} not found for train ${this.numeroTreno}`
+            );
+        }
+
+        this.stazionePartenza = selected.stazionePartenza;
+        this.dataPartezaMs = selected.dataPartenzaMs;
 
         return true;
     }
@@ -179,6 +185,34 @@ class Trenitalia {
             printError(`Error while searching station for name ${nome}`, err);
             return null;
         }
+    }
+
+    public static async getDateOptions(
+        numeroTreno: string
+    ): Promise<TrenitaliaDateOption[] | null> {
+        let data: string;
+        try {
+            data = (
+                await axios.get(
+                    'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/cercaNumeroTrenoTrenoAutocomplete/' +
+                        numeroTreno
+                )
+            ).data;
+        } catch (err) {
+            printError(`Error while loading train ${numeroTreno} data`, err);
+            return null;
+        }
+
+        if (!data) return null;
+
+        const risultati = (data as string).trim().split('\n');
+        return risultati
+            .map((r) => r.split('|')[1].split('-').slice(1))
+            .map((r) => ({
+                stazionePartenza: r[0],
+                dataPartenzaMs: r[1],
+            }))
+            .filter((e) => e.stazionePartenza && e.dataPartenzaMs);
     }
 
     public static async getNews(): Promise<News[] | null> {

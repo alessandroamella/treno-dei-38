@@ -9,6 +9,9 @@ const cercaFermataModal = new bootstrap.Modal(
     document.querySelector('.cerca-fermata-modal')
 );
 const tripModal = new bootstrap.Modal(document.querySelector('.trip-modal'));
+const trainDateModal = new bootstrap.Modal(
+    document.querySelector('.train-date-modal')
+);
 
 document
     .querySelector('.cerca-fermata-modal')
@@ -40,9 +43,100 @@ setTimeout(() => {
     firstSearch = false;
 }, 10000);
 
-async function treno(numTreno, idOrigine) {
+const selectedTrainDates = {};
+
+async function _fetchTrainDateOptions(numTrenoValue) {
+    try {
+        return (
+            await axios.get('/treno/opzioni', {
+                params: {
+                    treno: numTrenoValue,
+                },
+            })
+        ).data;
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        return null;
+    }
+}
+
+function _relativeDayLabel(date) {
+    if (dateFns.isSameDay(date, new Date())) return 'Oggi';
+    if (dateFns.isSameDay(date, dateFns.addDays(new Date(), -1))) return 'Ieri';
+    if (dateFns.isSameDay(date, dateFns.addDays(new Date(), 1))) return 'Domani';
+    return dateFns.format(date, 'DD/MM');
+}
+
+function _renderTrainDateModal(numTrenoValue, idOrigine, options) {
+    const body = document.getElementById('train-date-modal-body');
+
+    if (!options || options.length === 0) {
+        body.textContent = 'Nessuna data trovata per questo treno.';
+        trainDateModal.show();
+        return;
+    }
+
+    body.innerHTML = `
+        <div class="list-group">
+            ${options
+            .map((o) => {
+                const date = new Date(Number(o.dataPartenzaMs));
+                const label = isNaN(date.valueOf())
+                    ? o.dataPartenzaMs
+                    : `${_relativeDayLabel(date)} ${dateFns.format(
+                        date,
+                        'HH:mm'
+                    )}`;
+                return `
+                        <button type="button" class="list-group-item list-group-item-action" data-ms="${o.dataPartenzaMs}">
+                            <strong>${label}</strong>
+                            <span class="text-muted"> - ${o.stazionePartenza}</span>
+                        </button>
+                    `;
+            })
+            .join('')}
+        </div>
+    `;
+
+    body.querySelectorAll('button[data-ms]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const ms = btn.getAttribute('data-ms');
+            if (ms) {
+                selectedTrainDates[numTrenoValue] = ms;
+                trainDateModal.hide();
+                treno(numTrenoValue, idOrigine, ms);
+            }
+        });
+    });
+
+    trainDateModal.show();
+}
+
+async function openTrainDateModal(numTrenoValue, idOrigine) {
+    const body = document.getElementById('train-date-modal-body');
+    body.innerHTML = loadingHTML;
+    trainDateModal.show();
+
+    const options = await _fetchTrainDateOptions(numTrenoValue);
+    _renderTrainDateModal(numTrenoValue, idOrigine, options);
+}
+
+async function treno(numTreno, idOrigine, dataPartenzaMs) {
     const numTrenoValue =
         numTreno || document.getElementById('numero-treno').value || '2463';
+
+    let selectedDate = dataPartenzaMs || selectedTrainDates[numTrenoValue];
+    if (!selectedDate) {
+        const options = await _fetchTrainDateOptions(numTrenoValue);
+        if (options && options.length > 1) {
+            _renderTrainDateModal(numTrenoValue, idOrigine, options);
+            return;
+        }
+        if (options && options.length === 1) {
+            selectedDate = options[0].dataPartenzaMs;
+            selectedTrainDates[numTrenoValue] = selectedDate;
+        }
+    }
 
     document.getElementById('treno-info').style.display = 'none';
     document.getElementById('treno-loading').style.display = 'block';
@@ -55,6 +149,7 @@ async function treno(numTreno, idOrigine) {
                 params: {
                     treno: numTrenoValue,
                     idorigine: idOrigine, // || "S05037"
+                    datapartenza: selectedDate,
                 },
             })
         ).data;
@@ -874,6 +969,11 @@ function _refresh() {
 
 document.getElementById('numero-treno').addEventListener('change', (_e) => {
     treno();
+});
+document.getElementById('train-date-button').addEventListener('click', () => {
+    const numTrenoValue =
+        document.getElementById('numero-treno').value || '2463';
+    openTrainDateModal(numTrenoValue);
 });
 document.getElementById('fermata-bus-1').addEventListener('change', (e) => {
     bus(1, e.target.value);

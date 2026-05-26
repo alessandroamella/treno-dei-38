@@ -45,7 +45,10 @@ app.get('/treno', async (req, res) => {
     let idorigine = req.query.idorigine;
     if (typeof idorigine !== 'string') idorigine = undefined;
 
-    const t = new Trenitalia(treno, idorigine);
+    let datapartenza = req.query.datapartenza;
+    if (typeof datapartenza !== 'string') datapartenza = undefined;
+
+    const t = new Trenitalia(treno, idorigine, datapartenza);
     const c = await t.caricaDatiTreno();
     if (!c) {
         logger.debug('c false');
@@ -58,6 +61,16 @@ app.get('/treno', async (req, res) => {
         return res.sendStatus(500);
     }
     return res.json(Trenitalia.formattaOutput(d));
+});
+
+app.get('/treno/opzioni', async (req, res) => {
+    const treno = req.query.treno;
+    if (typeof treno !== 'string') {
+        return res.sendStatus(400);
+    }
+
+    const options = await Trenitalia.getDateOptions(treno);
+    return options ? res.json(options) : res.sendStatus(500);
 });
 
 app.get('/codicestazione/:nome', async (req, res) => {
