@@ -77,7 +77,8 @@ async function fetchTrainDateOptions(numTrenoValue) {
 function relativeDayLabel(date) {
     if (dateFns.isSameDay(date, new Date())) return 'Oggi';
     if (dateFns.isSameDay(date, dateFns.addDays(new Date(), -1))) return 'Ieri';
-    if (dateFns.isSameDay(date, dateFns.addDays(new Date(), 1))) return 'Domani';
+    if (dateFns.isSameDay(date, dateFns.addDays(new Date(), 1)))
+        return 'Domani';
     return dateFns.format(date, 'DD/MM');
 }
 
@@ -93,22 +94,22 @@ function renderTrainDateModal(numTrenoValue, idOrigine, options) {
     body.innerHTML = `
         <div class="list-group">
             ${options
-            .map((o) => {
-                const date = new Date(Number(o.dataPartenzaMs));
-                const label = isNaN(date.valueOf())
-                    ? o.dataPartenzaMs
-                    : `${relativeDayLabel(date)} ${dateFns.format(
-                        date,
-                        'HH:mm'
-                    )}`;
-                return `
+                .map((o) => {
+                    const date = new Date(Number(o.dataPartenzaMs));
+                    const label = Number.isNaN(date.valueOf())
+                        ? o.dataPartenzaMs
+                        : `${relativeDayLabel(date)} ${dateFns.format(
+                              date,
+                              'HH:mm'
+                          )}`;
+                    return `
                         <button type="button" class="list-group-item list-group-item-action" data-ms="${o.dataPartenzaMs}">
                             <strong>${label}</strong>
                             <span class="text-muted"> - ${o.stazionePartenza}</span>
                         </button>
                     `;
-            })
-            .join('')}
+                })
+                .join('')}
         </div>
     `;
 
@@ -194,8 +195,9 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
     document.getElementById('treno').textContent = treno;
 
-    document.getElementById('ritardo').textContent = `${ritardo >= 0 ? `+${ritardo}` : ritardo
-        } minut${ritardo === 1 ? 'o' : 'i'}`;
+    document.getElementById('ritardo').textContent = `${
+        ritardo >= 0 ? `+${ritardo}` : ritardo
+    } minut${ritardo === 1 ? 'o' : 'i'}`;
 
     document.getElementById('ora-ultimo-rilevamento').textContent =
         oraUltimoRilevamento
@@ -365,9 +367,9 @@ function setTperBus(c, card) {
                 c.trip.trip_id,
                 c.arrivoTempoReale && c.arrivoProgrammato
                     ? dateFns.differenceInMinutes(
-                        parseHHMM(c.arrivoTempoReale),
-                        parseHHMM(c.arrivoProgrammato)
-                    )
+                          parseHHMM(c.arrivoTempoReale),
+                          parseHHMM(c.arrivoProgrammato)
+                      )
                     : 0
             );
         });
@@ -397,9 +399,7 @@ function addCorseToBusCard(data, cardNum = 1, agency = 'seta') {
 
     console.log('corse', { data, agency });
     for (const c of data) {
-        const dataArrivo = parseHHMM(
-            c.arrivoTempoReale || c.arrivoProgrammato
-        );
+        const dataArrivo = parseHHMM(c.arrivoTempoReale || c.arrivoProgrammato);
 
         const card = document.querySelector('.bus-card').cloneNode(true);
         card.style.display = 'block';
@@ -496,8 +496,9 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
     setBusCardLoaded(cardNum);
 
     document.getElementById(`fermata-bus-${cardNum}`).value = fermataValue;
-    document.getElementById(`bus-update-${cardNum}`).textContent =
-        formattaData(new Date());
+    document.getElementById(`bus-update-${cardNum}`).textContent = formattaData(
+        new Date()
+    );
     document.getElementById(`bus-${cardNum}-card`).scrollIntoView();
     refresh();
 
@@ -511,13 +512,13 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
     }
 
     busInterval[cardNum] = setInterval(() =>
-    // data && nomeFermata
-    //     ? fermata(nomeFermata)
-    //     :
-    {
-        if (!isLoading && !isViewingTripModal)
-            bus(cardNum, fermata, data, nomeFermata);
-    }, 30000);
+        // data && nomeFermata
+        //     ? fermata(nomeFermata)
+        //     :
+        {
+            if (!isLoading && !isViewingTripModal)
+                bus(cardNum, fermata, data, nomeFermata);
+        }, 30000);
 
     isLoading = false;
 }
@@ -572,7 +573,7 @@ const autoCompleteConfig = [
 
         minLength: 2,
         maxResults: 10,
-        debounceMS: 300
+        debounceMS: 300,
     },
     {
         name: 'Cerca fermata',
@@ -585,7 +586,7 @@ const autoCompleteConfig = [
         },
         minLength: 2,
         maxResults: 10,
-        debounceMS: 300
+        debounceMS: 300,
     },
 ];
 
@@ -627,9 +628,9 @@ async function fermate(fermata) {
     document.querySelector('.main-modal-body').innerHTML = `
         <div class="seleziona-fermate">
             ${fermata.id
-            .split(';')
-            .map(
-                (e) => `
+                .split(';')
+                .map(
+                    (e) => `
                     <div class="form-check" style="overflow: auto;">
                         <input class="form-check-input fermata-input" type="checkbox" value="${e.toString()}" id="fermata-${e.toString()}">
                         <label class="form-check-label fermata-input-label" for="fermata-${e.toString()}">
@@ -641,22 +642,23 @@ async function fermate(fermata) {
                                 loading="lazy"
                             />
                             <strong>${e.split(',')[1]}</strong>
-                            ${e.split(',').length > 1
-                        ? e
-                            .split(',')
-                            .slice(2)
-                            .map(
-                                (f) =>
-                                    `<span class="badge bg-secondary ms-1">${f}</span>`
-                            )
-                            .join('')
-                        : ''
-                    }
+                            ${
+                                e.split(',').length > 1
+                                    ? e
+                                          .split(',')
+                                          .slice(2)
+                                          .map(
+                                              (f) =>
+                                                  `<span class="badge bg-secondary ms-1">${f}</span>`
+                                          )
+                                          .join('')
+                                    : ''
+                            }
                         </label>
                     </div>
                 `
-            )
-            .join('')}
+                )
+                .join('')}
 
                 <div class="d-flex mt-2" style="justify-content: center; gap: 0.5rem;">
                 <button
@@ -721,21 +723,24 @@ async function tabellone(stazione) {
     document.querySelector('.main-modal-body').innerHTML = `
         <ul class="list-group">
             ${data
-            .map(
-                (e) => `
-                    <li class="list-group-item btn" style="text-align: left;" onclick="trenoModal(${e.numero
-                    }, '${e.idOrigine}');"><strong>${e.treno}</strong> ${e.destinazione
-                    } <span class="modal-ritardo">${e.ritardo > 0
-                        ? `+${e.ritardo}m`
-                        : `${clockEmoji(new Date(e.orarioArrivo))}👌`
+                .map(
+                    (e) => `
+                    <li class="list-group-item btn" style="text-align: left;" onclick="trenoModal(${
+                        e.numero
+                    }, '${e.idOrigine}');"><strong>${e.treno}</strong> ${
+                        e.destinazione
+                    } <span class="modal-ritardo">${
+                        e.ritardo > 0
+                            ? `+${e.ritardo}m`
+                            : `${clockEmoji(new Date(e.orarioArrivo))}👌`
                     }</span>
                     <span class="float-end">${formattaData(
                         e.orarioArrivo
                     )}</span>
                     </li>
             `
-            )
-            .join('')}
+                )
+                .join('')}
         </ul>
     `;
     modal.show();
@@ -828,37 +833,42 @@ async function loadTrips(line, tripId, minutesDelay) {
     document.querySelector('.trip-modal-body').innerHTML = `
         <ul class="list-group">
             ${data
-            .map((e, i) => {
-                const beforeOne = i > 0 ? data[i - 1] : null;
-                const transited = isBefore(e.realTime, beforeOne?.realTime);
-                return `
-                    <li class="list-group-item btn" style="text-align: left;${!transited ? '   background-color: lightgray;' : ''
-                    }" onclick="tripModal.hide();bus(1, ${e.stop.stop_id
-                    }, undefined, '${e.stop.stop_name}');"><strong>${e.stop.stop_name
+                .map((e, i) => {
+                    const beforeOne = i > 0 ? data[i - 1] : null;
+                    const transited = isBefore(e.realTime, beforeOne?.realTime);
+                    return `
+                    <li class="list-group-item btn" style="text-align: left;${
+                        !transited ? '   background-color: lightgray;' : ''
+                    }" onclick="tripModal.hide();bus(1, ${
+                        e.stop.stop_id
+                    }, undefined, '${e.stop.stop_name}');"><strong>${
+                        e.stop.stop_name
                     }</strong> ${e.stop.stop_id}
-                    <span class="float-end">${e.realTime &&
+                    <span class="float-end">${
+                        e.realTime &&
                         e.realTime !== e.scheduledTime &&
                         transited
-                        ? `<span style="text-decoration: line-through;" class="me-1">${formattaData(
-                            parseHHMM(e.scheduledTime)
-                        )}</span><span style="font-weight: 600;">${
-                        // parseHHMM(
-                        e.realTime
-                        //   )
-                        }</span>`
-                        : `<span style="${e.realTime && e.realTime !== e.scheduledTime
-                            ? ''
-                            : 'font-weight: 600;'
-                        }">${
-                        // formattaData(parseHHMM(
-                        e.scheduledTime
-                        // ))
-                        }</span>`
+                            ? `<span style="text-decoration: line-through;" class="me-1">${formattaData(
+                                  parseHHMM(e.scheduledTime)
+                              )}</span><span style="font-weight: 600;">${
+                                  // parseHHMM(
+                                  e.realTime
+                                  //   )
+                              }</span>`
+                            : `<span style="${
+                                  e.realTime && e.realTime !== e.scheduledTime
+                                      ? ''
+                                      : 'font-weight: 600;'
+                              }">${
+                                  // formattaData(parseHHMM(
+                                  e.scheduledTime
+                                  // ))
+                              }</span>`
                     }</span>
                     </li>
             `;
-            })
-            .join('')}
+                })
+                .join('')}
         </ul>
     `;
     // tripModal.show();
@@ -899,6 +909,7 @@ const bolideIcon = L.icon({
 
 let map;
 
+// biome-ignore lint/correctness/noUnusedVariables: called from inline onclick in index.html
 async function connettiGps() {
     if (socket) await disconnettiGps();
     console.log('connettiGps socket:', socket);
@@ -980,7 +991,7 @@ function refresh() {
     const tooltipTriggerList = [].slice.call(
         document.querySelectorAll('[data-bs-toggle="tooltip"]')
     );
-    tArr.forEach((t) => t.hide());
+    for (const t of tArr) t.hide();
     tArr = tooltipTriggerList.map(
         (tooltipTriggerEl) => new bootstrap.Tooltip(tooltipTriggerEl)
     );
@@ -1370,7 +1381,7 @@ function refreshPopovers() {
     const popoverTriggerList = document.querySelectorAll(
         '[data-bs-toggle="popover"]'
     );
-    const popoverList = [...popoverTriggerList].map(
-        (popoverTriggerEl) => new bootstrap.Popover(popoverTriggerEl)
-    );
+    for (const popoverTriggerEl of popoverTriggerList) {
+        new bootstrap.Popover(popoverTriggerEl);
+    }
 }

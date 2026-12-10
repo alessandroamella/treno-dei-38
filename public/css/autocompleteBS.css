@@ -30,6 +30,7 @@
 
 /*when navigating through the items using the arrow keys:*/
 .autocompleteBS-active {
+    /* biome-ignore lint/complexity/noImportantStyles: must override the hover background rule */
     background-color: #d4d4d4 !important;
     color: #ffffff;
 }
