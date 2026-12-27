@@ -37,11 +37,68 @@ const urlParams = new URLSearchParams(window.location.search);
 const trenoParam = urlParams.get('treno');
 const daParam = urlParams.get('da');
 
+// il primo treno() è quello automatico al caricamento della pagina
 let firstSearch = true;
-setTimeout(() => {
-    // set anyways after 10s in case it didn't load a train on page load
-    firstSearch = false;
-}, 10000);
+
+const RECENTI_KEY = 'recenti';
+const MAX_RECENTI = 3;
+
+/**
+ * @typedef {Object} Recente
+ * @property {'fermata' | 'stazione'} tipo
+ * @property {string} id
+ * @property {string} nome
+ */
+
+/** @returns {Recente[]} */
+function getRecenti() {
+    try {
+        const recenti = JSON.parse(localStorage.getItem(RECENTI_KEY));
+        return Array.isArray(recenti) ? recenti.slice(0, MAX_RECENTI) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** @param {Recente} recente */
+function salvaRecente({ tipo, id, nome }) {
+    const recenti = [
+        { tipo, id, nome },
+        ...getRecenti().filter((r) => r.tipo !== tipo || r.id !== id),
+    ].slice(0, MAX_RECENTI);
+    try {
+        localStorage.setItem(RECENTI_KEY, JSON.stringify(recenti));
+    } catch (err) {
+        console.log(err);
+    }
+    mostraRecenti();
+}
+
+/** Mette le ultime ricerche in cima alle funzioni veloci */
+function mostraRecenti() {
+    const menu = document.getElementById('funzioni-veloci');
+    for (const li of menu.querySelectorAll('.recente')) li.remove();
+
+    menu.prepend(
+        ...getRecenti().map((r) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'dropdown-item';
+            btn.textContent = `${r.tipo === 'stazione' ? '🚉' : '🚏'} ${r.nome}`;
+            btn.addEventListener('click', () => {
+                salvaRecente(r);
+                if (r.tipo === 'stazione') tabellone(r);
+                else bus(1, r.id);
+            });
+
+            const li = document.createElement('li');
+            li.className = 'recente';
+            li.append(btn);
+            return li;
+        })
+    );
+}
+mostraRecenti();
 
 const selectedTrainDates = {};
 
@@ -137,6 +194,9 @@ async function openTrainDateModal(numTrenoValue, idOrigine) {
 }
 
 async function treno(numTreno, idOrigine, dataPartenzaMs) {
+    const isFirstSearch = firstSearch;
+    firstSearch = false;
+
     const numTrenoValue =
         numTreno || document.getElementById('numero-treno').value || '2463';
 
@@ -169,17 +229,18 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
             })
         ).data;
     } catch (err) {
-        document.getElementById('treno-info').style.display = 'block';
         document.getElementById('treno-loading').style.display = 'none';
+        if (isFirstSearch) {
+            // treno scelto in automatico, non disturbare l'utente
+            console.log(err?.response?.data || err);
+            return;
+        }
+        document.getElementById('treno-info').style.display = 'block';
         document.getElementById('fermate').style.display = 'block';
         if (err.response?.status === 400) {
             return alert(`Treno "${numTrenoValue}" non valido`);
         }
-        if (!firstSearch) {
-            return alert(err.response?.data || 'Errore sconosciuto');
-        }
-    } finally {
-        firstSearch = false;
+        return alert(err.response?.data || 'Errore sconosciuto');
     }
 
     console.log('treno', data);
@@ -618,6 +679,7 @@ const autoCompleteConfig = [
 function resultHandlerBS(config, elem) {
     console.log('resultHandlerBS', { config, elem });
     if (config === 'Seleziona stazione') {
+        salvaRecente({ tipo: 'stazione', id: elem.id, nome: elem.nome });
         return tabellone(elem);
     } else if (config === 'Cerca fermata') {
         return fermate(elem);
@@ -694,12 +756,7 @@ async function fermate(fermata) {
                         Seleziona tutto
                 </button>
                 <button
-                    onclick="
-                        document.getElementById('fermata-bus-1').value = [...document.querySelectorAll('.fermata-input:checked')].map(e => e.value.split(',')[1]).join(',');
-                        bus(1, [...document.querySelectorAll('.fermata-input:checked')].map(e => e.value.split(',')[1]).join(','));
-                        modal.hide();
-                        document.getElementById('bus-1-card').scrollIntoView();
-                    "
+                    id="conferma-fermate"
                     type="button"
                     class="btn btn-primary">
                         Conferma
@@ -707,6 +764,18 @@ async function fermate(fermata) {
                 </div>
         </div>
     `;
+    document
+        .getElementById('conferma-fermate')
+        .addEventListener('click', () => {
+            const id = [...document.querySelectorAll('.fermata-input:checked')]
+                .map((e) => e.value.split(',')[1])
+                .join(',');
+            if (id) salvaRecente({ tipo: 'fermata', id, nome: fermata.nome });
+            document.getElementById('fermata-bus-1').value = id;
+            bus(1, id);
+            modal.hide();
+            document.getElementById('bus-1-card').scrollIntoView();
+        });
     modal.show();
 
     refresh();
@@ -1029,13 +1098,25 @@ document.getElementById('train-date-button').addEventListener('click', () => {
         document.getElementById('numero-treno').value || '2463';
     openTrainDateModal(numTrenoValue);
 });
-document.getElementById('fermata-bus-1').addEventListener('change', (e) => {
-    bus(1, e.target.value);
-});
-document.getElementById('fermata-bus-2').addEventListener('change', (e) => {
-    e.target.value.startsWith('MO');
-    bus(2, e.target.value);
-});
+for (const cardNum of [1, 2]) {
+    document
+        .getElementById(`fermata-bus-${cardNum}`)
+        .addEventListener('change', (e) => {
+            const id = e.target.value.trim();
+            bus(cardNum, id);
+            if (id) salvaFermataDaCodice(id);
+        });
+}
+
+/** Salva una fermata cercata per codice, solo se esiste */
+async function salvaFermataDaCodice(id) {
+    try {
+        const { data } = await axios.get(`/fermata/${encodeURIComponent(id)}`);
+        if (data) salvaRecente({ tipo: 'fermata', id, nome: data.stopName });
+    } catch (err) {
+        console.log(err?.response?.data || err);
+    }
+}
 
 /**
  *
@@ -1088,6 +1169,7 @@ function formattaDistanza(metri) {
 /** @param {FermataVicina} f */
 function scegliFermataVicina(f, cardNum) {
     cercaFermataModal.hide();
+    salvaRecente({ tipo: 'fermata', id: f.stopId, nome: f.stopName });
     bus(cardNum, f.stopId);
 }
 
