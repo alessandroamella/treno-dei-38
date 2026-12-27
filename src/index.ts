@@ -1,5 +1,3 @@
-import 'dotenv/config';
-
 import path from 'node:path';
 import { CronJob } from 'cron';
 import express from 'express';
@@ -18,6 +16,7 @@ import Seta from './Seta';
 import Tper, { isTperStop, type TperStop } from './Tper';
 import Trenitalia from './Trenitalia';
 import { logger } from './utils/logger';
+import { mapLimit } from './utils/mapLimit';
 import StopSearcher from './utils/StopSearcher';
 
 import './config';
@@ -161,6 +160,40 @@ app.get('/fermatadanome', async (req, res) => {
         ));
 });
 
+app.get('/fermatevicine', async (req, res) => {
+    // Number('') è 0, quindi i parametri vuoti vanno scartati a parte
+    const num = (v: unknown) =>
+        typeof v === 'string' && v.trim() ? Number(v) : Number.NaN;
+    const lat = num(req.query.lat);
+    const lon = num(req.query.lon);
+    const raggio = num(req.query.raggio);
+    const limit = num(req.query.limit);
+
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) {
+        return res.sendStatus(400);
+    }
+
+    const stops = await stopSearcher.findNearest({
+        lat,
+        lon,
+        maxDistance: raggio > 0 ? raggio : undefined,
+        limit: limit >= 1 ? Math.min(Math.trunc(limit), 200) : 20,
+    });
+
+    return res.json(
+        stops.map((s) => ({
+            ...s,
+            lines: s.lines.map(
+                (l) =>
+                    (s.agency === 'tper' &&
+                        isRouteNameException(l) &&
+                        getRouteNameException(l)) ||
+                    l
+            ),
+        }))
+    );
+});
+
 app.get('/bus', async (req, res) => {
     const { q, agency, limit } = req.query;
 
@@ -180,13 +213,15 @@ app.get('/bus', async (req, res) => {
     const corse: (Corsa & { agency: AgencyType })[] = [];
 
     try {
-        for (const stop of stops) {
-            const c =
+        // TPER è lentissimo: in parallelo, ma poche alla volta per non esagerare
+        const results = await mapLimit(stops, 3, async (stop) => ({
+            stop,
+            c:
                 stop.agency === 'seta'
                     ? await s.caricaCorse(stop.stopId)
-                    : stop.agency === 'tper'
-                      ? await t.caricaCorse(stop.stopId)
-                      : null;
+                    : await t.caricaCorse(stop.stopId),
+        }));
+        for (const { stop, c } of results) {
             if (c) {
                 corse.push(...c.map((e) => ({ ...e, agency: stop.agency })));
             } else {
@@ -322,6 +357,12 @@ const server = app.listen(PORT, () => {
     logger.info(`Server started at http://localhost:${PORT}`);
 });
 
+// così il primo utente dopo un riavvio non aspetta i download di TPER
+Tper.preload().catch((err) => {
+    logger.error('TPER preload failed:');
+    logger.error(err);
+});
+
 let lastPosition: Position;
 
 const io = new Server(server);
@@ -361,9 +402,9 @@ io.on('connection', (socket) => {
 });
 
 // refresh TPER cache chron job
-const _job = new CronJob(
-    '0 0 0 * * *',
-    async () => {
+CronJob.from({
+    cronTime: '0 0 0 * * *',
+    onTick: async () => {
         try {
             logger.info('Tper reloading cache job');
             await Tper.forceReloadCache();
@@ -373,7 +414,6 @@ const _job = new CronJob(
             logger.error(err);
         }
     },
-    null,
-    true,
-    'Europe/Rome'
-);
+    start: true,
+    timeZone: 'Europe/Rome',
+});

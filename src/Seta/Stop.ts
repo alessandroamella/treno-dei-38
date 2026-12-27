@@ -2,6 +2,10 @@ interface Stop {
     stopId: string;
     stopName: string;
     platform?: string | number;
+    lat?: number;
+    lon?: number;
+    /** Linee SETA che passano dalla fermata */
+    lines?: string[];
 }
 
 export const isStop = (obj: unknown): obj is Stop => {

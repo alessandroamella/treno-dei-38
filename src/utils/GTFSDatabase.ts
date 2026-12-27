@@ -1,5 +1,6 @@
+import { Database } from 'bun:sqlite';
+import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 import type {
     CalendarDates as GTFSCalendarDates,
     Route as GTFSRoute,
@@ -19,11 +20,12 @@ export interface GTFS {
 
 export class GTFSDatabase {
     private static instance: GTFSDatabase;
-    private db: Database.Database;
+    private db: Database;
     private dbPath: string;
 
     private constructor() {
         this.dbPath = path.join(process.cwd(), 'data/tper-gtfs.sqlite');
+        mkdirSync(path.dirname(this.dbPath), { recursive: true });
         this.db = new Database(this.dbPath);
         this.initializeTables();
     }
@@ -37,10 +39,10 @@ export class GTFSDatabase {
 
     private initializeTables(): void {
         // Enable WAL mode for better performance
-        this.db.pragma('journal_mode = WAL');
+        this.db.run('PRAGMA journal_mode = WAL');
 
         // Create tables with proper schemas and indexes
-        this.db.exec(`
+        this.db.run(`
             CREATE TABLE IF NOT EXISTS routes (
                 route_id TEXT PRIMARY KEY,
                 agency_id TEXT,
@@ -125,12 +127,6 @@ export class GTFSDatabase {
         logger.debug('GTFS SQLite database tables initialized');
     }
 
-    public beginTransaction(): Database.Transaction {
-        return this.db.transaction(() => {
-            // This will be filled by the actual operations
-        });
-    }
-
     public insertRoutes(routes: GTFSRoute[]): void {
         const stmt = this.db.prepare(`
             INSERT OR REPLACE INTO routes (
@@ -201,10 +197,10 @@ export class GTFSDatabase {
                 stmt.run(
                     stop.stop_id,
                     stop.stop_code || null,
-                    stop.stop_name,
+                    stop.stop_name ?? null,
                     stop.stop_desc || null,
-                    stop.stop_lat,
-                    stop.stop_lon,
+                    stop.stop_lat ?? null,
+                    stop.stop_lon ?? null,
                     stop.zone_id || null,
                     stop.stop_url || null,
                     stop.location_type || null,
@@ -231,8 +227,8 @@ export class GTFSDatabase {
             for (const stopTime of stopTimes) {
                 stmt.run(
                     stopTime.trip_id,
-                    stopTime.arrival_time,
-                    stopTime.departure_time,
+                    stopTime.arrival_time ?? null,
+                    stopTime.departure_time ?? null,
                     stopTime.stop_id,
                     stopTime.stop_sequence,
                     stopTime.stop_headsign || null,
@@ -277,7 +273,7 @@ export class GTFSDatabase {
     // Query methods
     public findStopById(stopId: string): GTFSStop | null {
         const stmt = this.db.prepare('SELECT * FROM stops WHERE stop_id = ?');
-        const stop = stmt.get(stopId) as GTFSStop | undefined;
+        const stop = stmt.get(stopId) as GTFSStop | null;
         return stop || null;
     }
 
@@ -318,7 +314,7 @@ export class GTFSDatabase {
 
     public findRouteById(routeId: string): GTFSRoute | null {
         const stmt = this.db.prepare('SELECT * FROM routes WHERE route_id = ?');
-        const route = stmt.get(routeId) as GTFSRoute | undefined;
+        const route = stmt.get(routeId) as GTFSRoute | null;
         return route || null;
     }
 
@@ -330,7 +326,7 @@ export class GTFSDatabase {
             ORDER BY st.stop_sequence DESC
             LIMIT 1
         `);
-        const stop = stmt.get(tripId) as GTFSStop | undefined;
+        const stop = stmt.get(tripId) as GTFSStop | null;
         return stop || null;
     }
 
@@ -367,7 +363,7 @@ export class GTFSDatabase {
 
     public clearAllTables(): void {
         const clearTransaction = this.db.transaction(() => {
-            this.db.exec(`
+            this.db.run(`
                 DELETE FROM routes;
                 DELETE FROM trips;
                 DELETE FROM stops;
@@ -384,9 +380,7 @@ export class GTFSDatabase {
             const stmt = this.db.prepare(
                 'SELECT value FROM metadata WHERE key = ?'
             );
-            const result = stmt.get('gtfs_version') as
-                | { value: string }
-                | undefined;
+            const result = stmt.get('gtfs_version') as { value: string } | null;
             return result?.value || null;
         } catch {
             logger.debug('No GTFS version found in metadata table');

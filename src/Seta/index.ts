@@ -17,6 +17,7 @@ import { isStop } from './Stop';
 
 class Seta {
     private static fermate: Stop[] | null = null;
+    private static fermatePerId = new Map<string, Stop>();
     private static fermateFuse: Fuse<Stop> | null = null;
     private static fermateFuseOptions: IFuseOptions<Stop> = {
         includeScore: true,
@@ -134,7 +135,7 @@ class Seta {
 
     private async _cacheStops(): Promise<boolean> {
         try {
-            const p = path.join(process.cwd(), './stops/modena.json');
+            const p = path.join(process.cwd(), './stops/seta.json');
 
             const f = await readFile(p, { encoding: 'utf-8' });
 
@@ -150,6 +151,7 @@ class Seta {
             // );
             logger.debug('Fermate SETA caricate');
             Seta.fermate = obj;
+            Seta.fermatePerId = new Map(obj.map((s) => [s.stopId, s]));
             Seta._buildFermateFuse();
             return true;
         } catch (err) {
@@ -165,9 +167,12 @@ class Seta {
         }
 
         // logger.debug("Cerco fermata " + stopId);
-        return (
-            (Seta.fermate as Stop[]).find((s) => s.stopId === stopId) || null
-        );
+        return Seta.fermatePerId.get(stopId) || null;
+    }
+
+    public async tutteLeFermate(): Promise<Stop[]> {
+        if (!Seta.fermate) await this._cacheStops();
+        return Seta.fermate || [];
     }
 
     public async cercaFermatePerNome(
@@ -175,8 +180,10 @@ class Seta {
     ): Promise<FuseResult<Stop>[]> {
         if (!Seta.fermate) {
             const res = await this._cacheStops();
-            logger.info('Errore fuzzy search SETA return []');
-            if (!res) return [];
+            if (!res) {
+                logger.error('Errore fuzzy search SETA return []');
+                return [];
+            }
         }
 
         logger.debug(`Cerco fermata fuzzy ${nome}`);

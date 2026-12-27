@@ -11,3 +11,14 @@ Il codice è una spaghettata ma poco importa, questo è sempre dovuto essere un 
 Usa anche l' """API""" di Trenitalia  [ViaggiaTreno](http://www.viaggiatreno.it/infomobilitamobile/rest-jsapi "ViaggiaTreno").
 
 `geolocation` è un servizio websocket che permette di tracciare l'host (in questo caso, io quando la mattina giravo con la macchina per passare a prendere due miei amici e andare in stazione) con una visualizzazione su mappa OpenStreetMap.
+
+## Sviluppo
+
+Serve [Bun](https://bun.sh).
+
+```sh
+bun install
+bun dev               # server con riavvio automatico
+bun start             # produzione
+bun run update-stops  # aggiorna stops/seta.json (Modena, Reggio Emilia, Piacenza)
+```

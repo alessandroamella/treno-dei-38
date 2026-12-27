@@ -9,6 +9,11 @@ import type OutputFormattato from './OutputFormattato';
 import type StatoTreno from './StatoTreno';
 import type Stazione from './Stazione';
 
+// ViaggiaTreno risponde 403 allo user agent di axios
+const viaggiaTreno = axios.create({
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+});
+
 export interface TrenitaliaDateOption {
     stazionePartenza: string;
     dataPartenzaMs: string;
@@ -95,7 +100,7 @@ class Trenitalia {
             );
         }
 
-        const { data } = await axios.get(
+        const { data } = await viaggiaTreno.get(
             `http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/andamentoTreno/${this.stazionePartenza}/${this.numeroTreno}/${this.dataPartezaMs}`
         );
 
@@ -114,7 +119,7 @@ class Trenitalia {
         codiceStazione: string
     ): Promise<TrenoTabellone[] | null> {
         try {
-            const { data } = await axios.get(
+            const { data } = await viaggiaTreno.get(
                 `http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/partenze/${codiceStazione}/${new Date()}`
             );
 
@@ -169,7 +174,7 @@ class Trenitalia {
         nome: string
     ): Promise<Stazione[] | null> {
         try {
-            const { data } = await axios.get(
+            const { data } = await viaggiaTreno.get(
                 'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/autocompletaStazione/' +
                     nome
             );
@@ -193,7 +198,7 @@ class Trenitalia {
         let data: string;
         try {
             data = (
-                await axios.get(
+                await viaggiaTreno.get(
                     'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/cercaNumeroTrenoTrenoAutocomplete/' +
                         numeroTreno
                 )

@@ -4,6 +4,7 @@ import type Seta from '../Seta';
 import type Stop from '../Seta/Stop';
 import type Tper from '../Tper';
 import type { TperStop } from '../Tper';
+import { distanceMeters } from './distance';
 import { logger } from './logger';
 
 interface FindByNameArgs {
@@ -21,6 +22,25 @@ interface FindByIdArgs {
 interface FindMultipleByIdsArgs {
     q: string[];
     agency?: AgencyType;
+}
+
+interface FindNearestArgs {
+    lat: number;
+    lon: number;
+    limit: number;
+    /** Metri */
+    maxDistance?: number;
+}
+
+export interface NearbyStop {
+    stopId: string;
+    stopName: string;
+    agency: AgencyType;
+    lat: number;
+    lon: number;
+    lines: string[];
+    /** Metri */
+    distance: number;
 }
 
 type StopResult = CombinedStop & { agency: AgencyType };
@@ -94,6 +114,39 @@ export default class StopSearcher {
         return Array.from(stopMap.values());
     }
 
+    /** Fermate dalla più vicina alla più lontana */
+    public async findNearest({
+        lat,
+        lon,
+        limit,
+        maxDistance = Number.POSITIVE_INFINITY,
+    }: FindNearestArgs): Promise<NearbyStop[]> {
+        const [seta, tper] = await Promise.all([
+            this.s.tutteLeFermate(),
+            this.t.tutteLeFermate(),
+        ]);
+
+        const nearby: NearbyStop[] = [];
+        const add = (stop: Stop, agency: AgencyType, lines: string[]) => {
+            if (stop.lat === undefined || stop.lon === undefined) return;
+            const distance = distanceMeters(lat, lon, stop.lat, stop.lon);
+            if (distance > maxDistance) return;
+            nearby.push({
+                stopId: stop.stopId,
+                stopName: stop.stopName,
+                agency,
+                lat: stop.lat,
+                lon: stop.lon,
+                lines,
+                distance: Math.round(distance),
+            });
+        };
+        for (const s of seta) add(s, 'seta', s.lines || []);
+        for (const s of tper) add(s, 'tper', s.routes);
+
+        return nearby.sort((a, b) => a.distance - b.distance).slice(0, limit);
+    }
+
     public async findById({
         q,
         agency,
@@ -117,7 +170,12 @@ export default class StopSearcher {
         for (const id of q) {
             if (agency === 'seta' || !agency) {
                 const _s = await this.s.cercaFermata(id);
-                if (_s) stops.push({ ..._s, agency: 'seta' });
+                if (_s) {
+                    stops.push({ ..._s, agency: 'seta' });
+                    // i codici SETA iniziano con lettere, quelli TPER no:
+                    // inutile aspettare anche TPER
+                    continue;
+                }
             }
             if (agency === 'tper' || !agency) {
                 const _t = await this.t.cercaFermata(id);

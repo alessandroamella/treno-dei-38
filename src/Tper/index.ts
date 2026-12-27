@@ -75,7 +75,8 @@ function isFnErr(err: any): err is FnErr {
 
 class Tper {
     private static _fermate: TperStop[] | null = null;
-    private static isCaching: boolean = false;
+    private static cachePromise: Promise<boolean> | null = null;
+    private static gtfsPromise: Promise<null> | null = null;
     private static cacheDate: Moment | null = null;
     private static fermateFuse: Fuse<TperStop> | null = null;
     private static fermateFuseOptions: IFuseOptions<TperStop> = {
@@ -353,12 +354,16 @@ class Tper {
         return mappedToDestination;
     }
 
-    private static async _cacheStops(): Promise<boolean> {
+    /** Le richieste contemporanee aspettano lo stesso download */
+    private static _cacheStops(): Promise<boolean> {
+        Tper.cachePromise ??= Tper._loadStops().finally(() => {
+            Tper.cachePromise = null;
+        });
+        return Tper.cachePromise;
+    }
+
+    private static async _loadStops(): Promise<boolean> {
         try {
-            if (Tper.isCaching) {
-                logger.info('TPER cache already in progress');
-                return false;
-            }
             logger.info('Creo cache TPER...');
 
             // Use this only for DEBUG
@@ -370,11 +375,7 @@ class Tper {
             // ) as TperStop[];
             // Tper.cacheDate = moment();
             // logger.info("TPER cache created at " + Tper.cacheDate.format());
-            // Tper.isCaching = false;
-
             // return true;
-
-            Tper.isCaching = true;
 
             const { data } = await axios.post(Tper.lineeFermateUrl);
 
@@ -389,6 +390,8 @@ class Tper {
                     stops[stop.codice_fermata[0]] = {
                         stopName: stop.denominazione[0],
                         routes: [stop.codice_linea][0],
+                        lat: Number(stop.latitudine?.[0]) || undefined,
+                        lon: Number(stop.longitudine?.[0]) || undefined,
                     };
                 } else {
                     if (
@@ -410,6 +413,8 @@ class Tper {
                         stopId: e[0],
                         stopName: e[1].stopName,
                         routes: e[1].routes,
+                        lat: e[1].lat,
+                        lon: e[1].lon,
                     }) as TperStop
             );
             Tper._buildFermateFuse();
@@ -420,11 +425,9 @@ class Tper {
             // );
             Tper.cacheDate = moment();
             logger.info(`TPER cache created at ${Tper.cacheDate?.format()}`);
-            Tper.isCaching = false;
             return true;
         } catch (err) {
             printError('Error while caching TPER stops', err);
-            Tper.isCaching = false;
             return false;
         }
     }
@@ -448,6 +451,11 @@ class Tper {
             (Tper.fermate as TperStop[]).find((s) => s.stopId === stopId) ||
             null
         );
+    }
+
+    public async tutteLeFermate(): Promise<TperStop[]> {
+        if (Tper._isCacheOutdated()) await Tper._cacheStops();
+        return Tper._fermate || [];
     }
 
     public async cercaFermatePerNome(
@@ -575,8 +583,21 @@ class Tper {
         return latestVersion;
     }
 
+    /** Scarica fermate e GTFS in anticipo */
+    public static async preload(): Promise<void> {
+        await Promise.all([Tper._cacheStops(), Tper._fetchAndParseGTFSData()]);
+    }
+
+    /** Un solo import alla volta: svuota e riempie le tabelle */
+    private static _fetchAndParseGTFSData(force = false): Promise<null> {
+        Tper.gtfsPromise ??= Tper._importGTFSData(force).finally(() => {
+            Tper.gtfsPromise = null;
+        });
+        return Tper.gtfsPromise;
+    }
+
     // Helper function for populating SQLite database, not to be used elsewhere
-    private static async _fetchAndParseGTFSData(force = false): Promise<null> {
+    private static async _importGTFSData(force: boolean): Promise<null> {
         logger.info('Fetching TPER GTFS data in _fetchAndParseGTFSData');
 
         const latestDate = await Tper.fetchLatestOpenDataVersion();

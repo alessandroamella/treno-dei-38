@@ -257,35 +257,31 @@
           </div>
           <div class="modal-body">
             <div class="seleziona-fermata">
-              <!-- <div
-                style="
-                  position: relative;
-                  display: flex;
-                  justify-content: center;
-                "
-              >
+              <div class="text-center">
+                <button type="button" class="btn btn-primary" id="from-gps">
+                  📍 Fermate vicino a me
+                </button>
                 <div
-                  style="
-                    display: flex;
-                    flex-direction: column;
-                    align-items: center;
-                  "
+                  id="findgps-loading"
+                  style="display: none;"
+                  class="spinner-border spinner-border-sm ms-1"
+                  role="status"
                 >
-                  <button type="button" class="btn btn-primary" id="from-gps">
-                    Da posizione
-                  </button>
-                  <div
-                    id="findgps-loading"
-                    style="display: none"
-                    class="spinner-border my-1"
-                    role="status"
-                  >
-                    <span class="visually-hidden">Loading...</span>
-                  </div>
-                  <div id="gps-status" class="mt-1 text-center"></div>
+                  <span class="visually-hidden">Loading...</span>
                 </div>
+                <div id="gps-status" class="mt-1"></div>
               </div>
-              <div class="text-center">oppure</div> -->
+              <div id="fermate-vicine" class="mt-2" style="display: none;">
+                <div
+                  id="fermate-map"
+                  style="height: 50vh; border-radius: 0.25rem;"
+                ></div>
+                <small class="text-muted">
+                  Sposta la mappa per vedere altre fermate
+                </small>
+                <div id="fermate-vicine-lista" class="list-group mt-2"></div>
+              </div>
+              <div class="text-center my-2">oppure</div>
               <div class="mb-3" style="position: relative;">
                 <label for="nome-fermata" class="form-label">
                   Inserisci nome fermata
@@ -458,6 +454,15 @@
                   onclick="cercaFermataModal.show()"
                 >
                   Cerca fermata
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class="dropdown-item"
+                  onclick="fermateVicine()"
+                >
+                  Fermate vicino a me
                 </button>
               </li>
               <li>

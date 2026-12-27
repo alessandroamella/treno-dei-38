@@ -291,7 +291,7 @@ const busInterval = {};
 /**
  * @param {string | string[]} fermata
  */
-async function fetchStop(fermata, agency = 'seta' | 'tper') {
+async function fetchStop(fermata, agency) {
     const { data } = await axios.get('bus', {
         params: {
             q: fermata,
@@ -457,18 +457,28 @@ let isLoading = false;
  * @param {Corsa[]} [data]
  * @param {string} [nomeFermata]
  * @param {'seta' | 'tper'} [agency]
+ * @param {boolean} [isRefresh] Aggiornamento automatico, senza spinner né scroll
  */
-async function bus(cardNum, fermata, data = null, nomeFermata = null) {
+async function bus(
+    cardNum,
+    fermata,
+    data = null,
+    nomeFermata = null,
+    _agency = null,
+    isRefresh = false
+) {
     // tripModal.hide();
     isLoading = true; // use this externally
 
-    if (!nomeFermata) await infoFermata(fermata, cardNum);
+    if (!isRefresh) {
+        if (!nomeFermata) await infoFermata(fermata, cardNum);
 
-    if (busInterval[cardNum]) {
-        clearInterval(busInterval[cardNum]);
+        if (busInterval[cardNum]) {
+            clearInterval(busInterval[cardNum]);
+        }
+
+        setBusCardLoading(cardNum);
     }
-
-    setBusCardLoading(cardNum);
 
     const fermataValue =
         fermata ||
@@ -479,7 +489,14 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
         try {
             data = await fetchStop(fermataValue);
         } catch (err) {
-            hideBusCard();
+            if (isRefresh) {
+                // tieni gli orari vecchi e riprova al prossimo giro
+                console.log(err?.response?.data || err);
+                isLoading = false;
+                return;
+            }
+
+            hideBusCard(cardNum);
 
             if (busInterval[cardNum]) {
                 clearInterval(busInterval[cardNum]);
@@ -489,7 +506,14 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
         }
     }
 
-    // console.log("bus", data);
+    // nel frattempo è stata scelta un'altra fermata
+    if (
+        isRefresh &&
+        document.getElementById(`fermata-bus-${cardNum}`).value !== fermataValue
+    ) {
+        isLoading = false;
+        return;
+    }
 
     addCorseToBusCard(data, cardNum);
 
@@ -499,7 +523,9 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
     document.getElementById(`bus-update-${cardNum}`).textContent = formattaData(
         new Date()
     );
-    document.getElementById(`bus-${cardNum}-card`).scrollIntoView();
+    if (!isRefresh) {
+        document.getElementById(`bus-${cardNum}-card`).scrollIntoView();
+    }
     refresh();
 
     if (busInterval[cardNum]) {
@@ -511,14 +537,12 @@ async function bus(cardNum, fermata, data = null, nomeFermata = null) {
             nomeFermata;
     }
 
-    busInterval[cardNum] = setInterval(() =>
-        // data && nomeFermata
-        //     ? fermata(nomeFermata)
-        //     :
-        {
-            if (!isLoading && !isViewingTripModal)
-                bus(cardNum, fermata, data, nomeFermata);
-        }, 30000);
+    // data = null, altrimenti rimostrerebbe sempre gli stessi orari
+    busInterval[cardNum] = setInterval(() => {
+        if (!isLoading && !isViewingTripModal) {
+            bus(cardNum, fermataValue, null, nomeFermata, null, true);
+        }
+    }, 30000);
 
     isLoading = false;
 }
@@ -1026,60 +1050,237 @@ async function getCurrentPosition() {
             (err) => {
                 return reject(err);
             },
-            { enableHighAccuracy: true }
+            { enableHighAccuracy: true, timeout: 15000 }
         );
     });
 }
 
-document.getElementById('from-gps')?.addEventListener('click', async (e) => {
-    document.getElementById('from-gps').setAttribute('disabled', true);
-    document.getElementById('findgps-loading').style.display = 'block';
-    document.getElementById('gps-status').textContent = 'Ti cerco';
-    try {
-        if (!('geolocation' in navigator)) {
-            throw new Error('GPS non disponibile su questo browser');
-        }
-        document.getElementById('gps-status').textContent =
-            'Dimmi dove sei :))';
+/**
+ * @typedef FermataVicina
+ * @property {string} stopId
+ * @property {string} stopName
+ * @property {'seta' | 'tper'} agency
+ * @property {number} lat
+ * @property {number} lon
+ * @property {string[]} lines
+ * @property {number} distance Metri
+ */
 
-        const coords = await getCurrentPosition();
-        console.log(coords);
-        const { latitude, longitude, accuracy } = coords;
+const MODENA = [44.6458, 10.9257];
+const AGENCY_COLORS = { seta: '#173863', tper: '#c8102e' };
 
-        document.getElementById('gps-status').innerHTML =
-            `👌 sei a ${latitude}, ${longitude} (± ${accuracy}m)<br /><span style="color: gray">(p.s. non ancora implementato sry)</span>`;
-    } catch (err) {
-        let html;
-        if (err instanceof GeolocationPositionError) {
-            if (err.code === 1) {
-                html =
-                    '<p class="text-center mb-0">mi devi dare i permessi coglione!!</p>' +
-                    `<img
-                        src="https://puu.sh/JEXpr/bd48c4d977.png"
-                        loading="lazy"
-                        id="gps-howto"
-                        class="mt-1"
-                        style="width: 300px"
-                    />`;
-            } else if (err.code === 2) {
-                html = 'hai il dispositivo brocco, non mi da un cazzo';
-            } else if (err.code === 3) {
-                html = 'hai il dispositivo ritardato (timeout), mi spiace';
-            }
-        } else {
-            html = `errore ambiguo: ${err.message || err.toString()}`;
-        }
-        document.getElementById('gps-status').innerHTML = html || err;
-    } finally {
-        document.getElementById('from-gps').removeAttribute('disabled');
-        document.getElementById('findgps-loading').style.display = 'none';
+let fermateMap;
+let fermateLayer;
+let posizioneLayer;
+/** Fermate già disegnate, per non rifarle a ogni spostamento */
+const fermateDisegnate = new Set();
+let fermateVicineTimeout;
+
+/** @returns {Promise<FermataVicina[]>} */
+async function fetchFermateVicine(params) {
+    return (await axios.get('/fermatevicine', { params })).data;
+}
+
+function formattaDistanza(metri) {
+    return metri < 1000 ? `${metri} m` : `${(metri / 1000).toFixed(1)} km`;
+}
+
+/** @param {FermataVicina} f */
+function scegliFermataVicina(f, cardNum) {
+    cercaFermataModal.hide();
+    bus(cardNum, f.stopId);
+}
+
+/** @param {FermataVicina} f */
+function popupFermata(f) {
+    const div = document.createElement('div');
+
+    const nome = document.createElement('strong');
+    nome.textContent = f.stopName;
+    const info = document.createElement('div');
+    info.textContent = `${f.agency.toUpperCase()} ${f.stopId}`;
+    const linee = document.createElement('div');
+    linee.textContent = f.lines.length ? `Linee: ${f.lines.join(', ')}` : '';
+    div.append(nome, info, linee);
+
+    for (const cardNum of [1, 2]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-primary btn-sm mt-2 me-1';
+        btn.textContent = `Corsia ${cardNum}`;
+        btn.addEventListener('click', () => scegliFermataVicina(f, cardNum));
+        div.appendChild(btn);
     }
-    document.getElementById('from-gps').removeAttribute('disabled');
+    return div;
+}
 
-    e.target.value.startsWith('MO')
-        ? bus(2, e.target.value, undefined, undefined, 'seta')
-        : bus(2, e.target.value, undefined, undefined, 'tper');
-});
+/** @param {FermataVicina[]} fermate */
+function disegnaFermate(fermate) {
+    for (const f of fermate) {
+        const key = `${f.agency},${f.stopId}`;
+        if (fermateDisegnate.has(key)) continue;
+        fermateDisegnate.add(key);
+        L.circleMarker([f.lat, f.lon], {
+            radius: 8,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: AGENCY_COLORS[f.agency],
+            fillOpacity: 0.9,
+        })
+            .bindPopup(() => popupFermata(f))
+            .addTo(fermateLayer);
+    }
+}
+
+async function caricaFermateInMappa() {
+    const center = fermateMap.getCenter();
+    const raggio = center.distanceTo(fermateMap.getBounds().getNorthEast());
+    try {
+        disegnaFermate(
+            await fetchFermateVicine({
+                lat: center.lat,
+                lon: center.lng,
+                raggio: Math.ceil(raggio),
+                limit: 200,
+            })
+        );
+    } catch (err) {
+        console.log(err?.response?.data || err);
+    }
+}
+
+function mostraFermateMap() {
+    document.getElementById('fermate-vicine').style.display = 'block';
+
+    if (!fermateMap) {
+        fermateMap = L.map('fermate-map', { preferCanvas: true });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution:
+                '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(fermateMap);
+        posizioneLayer = L.layerGroup().addTo(fermateMap);
+        fermateLayer = L.layerGroup().addTo(fermateMap);
+        fermateMap.on('moveend', () => {
+            clearTimeout(fermateVicineTimeout);
+            fermateVicineTimeout = setTimeout(caricaFermateInMappa, 250);
+        });
+        fermateMap.setView(MODENA, 15);
+    }
+    fermateMap.invalidateSize();
+}
+
+/** @param {FermataVicina[]} fermate */
+function listaFermateVicine(fermate) {
+    document.getElementById('fermate-vicine-lista').replaceChildren(
+        ...fermate.map((f) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className =
+                'list-group-item list-group-item-action d-flex align-items-center';
+
+            const logo = document.createElement('img');
+            logo.src = `/img/${f.agency}.png`;
+            logo.alt = f.agency.toUpperCase();
+            logo.className = 'me-2';
+            logo.style.cssText = 'object-fit: contain; width: 1rem;';
+            const testo = document.createElement('div');
+            testo.className = 'me-auto';
+            testo.style.cssText = 'min-width: 0; overflow-wrap: anywhere;';
+            const nome = document.createElement('div');
+            nome.textContent = f.stopName;
+            const linee = document.createElement('small');
+            linee.className = 'text-muted';
+            linee.textContent = f.lines.join(', ');
+            testo.append(nome, linee);
+            const distanza = document.createElement('strong');
+            distanza.className = 'ms-2 text-nowrap';
+            distanza.textContent = formattaDistanza(f.distance);
+
+            btn.append(logo, testo, distanza);
+            btn.addEventListener('click', () => scegliFermataVicina(f, 1));
+            return btn;
+        })
+    );
+}
+
+function erroreGps(err) {
+    if (!('geolocation' in navigator)) {
+        return 'GPS non disponibile su questo browser';
+    }
+    if (err instanceof GeolocationPositionError) {
+        if (err.code === 1) {
+            return `<p class="text-center mb-0">mi devi dare i permessi coglione!!</p>
+                <img
+                    src="https://puu.sh/JEXpr/bd48c4d977.png"
+                    loading="lazy"
+                    id="gps-howto"
+                    class="mt-1"
+                    style="width: 300px"
+                />`;
+        } else if (err.code === 2) {
+            return 'hai il dispositivo brocco, non mi da un cazzo';
+        } else if (err.code === 3) {
+            return 'il GPS ci sta mettendo troppo, riprova';
+        }
+    }
+    return 'errore ambiguo, riprova';
+}
+
+async function fermateVicine() {
+    const btn = document.getElementById('from-gps');
+    const loading = document.getElementById('findgps-loading');
+    const status = document.getElementById('gps-status');
+
+    btn.disabled = true;
+    loading.style.display = 'inline-block';
+    status.textContent = 'Dimmi dove sei :))';
+    cercaFermataModal.show();
+    // anche senza GPS la mappa resta usabile, centrata su Modena
+    mostraFermateMap();
+
+    try {
+        const { latitude, longitude, accuracy } = await getCurrentPosition();
+        const pos = [latitude, longitude];
+
+        posizioneLayer.clearLayers();
+        L.circle(pos, {
+            radius: accuracy,
+            weight: 1,
+            interactive: false,
+        }).addTo(posizioneLayer);
+        L.marker(pos, { title: 'Sei qui', interactive: false }).addTo(
+            posizioneLayer
+        );
+        fermateMap.setView(pos, 16);
+        status.textContent = `👌 trovato (± ${Math.round(accuracy)} m)`;
+
+        try {
+            const fermate = await fetchFermateVicine({
+                lat: latitude,
+                lon: longitude,
+                limit: 5,
+            });
+            disegnaFermate(fermate);
+            listaFermateVicine(fermate);
+        } catch (err) {
+            console.log(err?.response?.data || err);
+            status.textContent = 'Non riesco a caricare le fermate, riprova';
+        }
+    } catch (err) {
+        console.log(err);
+        status.innerHTML = erroreGps(err);
+    } finally {
+        btn.disabled = false;
+        loading.style.display = 'none';
+    }
+}
+
+document.getElementById('from-gps').addEventListener('click', fermateVicine);
+// Leaflet deve conoscere le dimensioni, che ci sono solo a modal aperto
+document
+    .querySelector('.cerca-fermata-modal')
+    .addEventListener('shown.bs.modal', () => fermateMap?.invalidateSize());
 
 function isBefore(hhmmStr, before) {
     const thisDate = parseHHMM(hhmmStr);

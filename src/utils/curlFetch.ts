@@ -2,9 +2,13 @@ import { spawn } from 'node:child_process';
 
 export async function fetchUrlWithCurl(url: string): Promise<string | null> {
     return new Promise((resolve) => {
-        const curl = spawn('curl', [url]);
+        // stderr ignorato: con Bun, se nessuno lo legge, 'close' non arriva mai
+        const curl = spawn('curl', ['-sS', '--max-time', '20', url], {
+            stdio: ['ignore', 'pipe', 'ignore'],
+        });
         let output = '';
 
+        curl.stdout.setEncoding('utf8');
         curl.stdout.on('data', (data) => {
             output += data;
         });
