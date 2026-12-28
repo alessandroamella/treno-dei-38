@@ -11,7 +11,8 @@ export default interface OutputFormattato {
         transitato: boolean;
         soppressa: boolean;
     }[];
-    ritardo: number;
+    ritardo: number | null;
+    nonPartito: boolean;
     oraUltimoRilevamento: number;
     stazioneUltimoRilevamento: string | null;
     info: string;

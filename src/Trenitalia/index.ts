@@ -161,6 +161,7 @@ class Trenitalia {
                 soppressa: f.actualFermataType.toString() === '3',
             })),
             ritardo: statoTreno.ritardo,
+            nonPartito: statoTreno.nonPartito,
             oraUltimoRilevamento: statoTreno.oraUltimoRilevamento,
             stazioneUltimoRilevamento:
                 statoTreno.stazioneUltimoRilevamento !== '--'

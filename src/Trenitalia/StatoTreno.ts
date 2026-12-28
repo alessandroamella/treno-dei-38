@@ -63,7 +63,7 @@ export default interface StatoTreno {
     statoTreno: unknown;
     corrispondenze: unknown;
     servizi: [];
-    ritardo: number;
+    ritardo: number | null;
     tipoProdotto: string;
     compOrarioPartenzaZeroEffettivo: `${number}:${number}`;
     compOrarioArrivoZeroEffettivo: `${number}:${number}`;

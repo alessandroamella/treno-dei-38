@@ -279,6 +279,7 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
         treno,
         fermate,
         ritardo,
+        nonPartito,
         oraUltimoRilevamento,
         stazioneUltimoRilevamento,
         info,
@@ -286,9 +287,16 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
     document.getElementById('treno').textContent = treno;
 
-    document.getElementById('ritardo').textContent = `${
-        ritardo >= 0 ? `+${ritardo}` : ritardo
-    } minut${ritardo === 1 ? 'o' : 'i'}`;
+    // ViaggiaTreno manda ritardo null finché il treno non parte
+    let testoRitardo;
+    if (typeof ritardo === 'number') {
+        testoRitardo = `${ritardo >= 0 ? `+${ritardo}` : ritardo} minut${
+            ritardo === 1 ? 'o' : 'i'
+        }`;
+    } else {
+        testoRitardo = nonPartito ? 'non partito' : 'non disponibile';
+    }
+    document.getElementById('ritardo').textContent = testoRitardo;
 
     document.getElementById('ora-ultimo-rilevamento').textContent =
         oraUltimoRilevamento
@@ -827,7 +835,7 @@ async function tabellone(stazione) {
      * @typedef TrenoTabellone
      * @property {string} treno
      * @property {string} destinazione
-     * @property {number} ritardo
+     * @property {number | null} ritardo
      */
 
     /** @type {TrenoTabellone[]} */
