@@ -1472,7 +1472,10 @@ async function fermateVicine() {
         const { latitude, longitude, accuracy } = await getCurrentPosition();
         // nel frattempo è stato cercato un luogo
         if (ricerca !== ricercaPosizione) return;
-        status.textContent = `👌 trovato (± ${Math.round(accuracy)} m)`;
+        status.textContent =
+            accuracy > 1000
+                ? `Soccia! ${(accuracy / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} km`
+                : `👌 trovato (± ${Math.round(accuracy)} m)`;
         await mostraPosizione(latitude, longitude, accuracy);
     } catch (err) {
         console.log(err);
@@ -1485,6 +1488,21 @@ async function fermateVicine() {
 }
 
 let cercaLuogoCaricato = false;
+/** @type {[number, number] | null} Ultimo posto scelto dai suggerimenti */
+let luogoScelto = null;
+
+// il testo scritto nel widget di Google non è leggibile da qui: si può
+// confermare solo un posto scelto dall'elenco
+document.getElementById('conferma-luogo').addEventListener('click', () => {
+    const status = document.getElementById('gps-status');
+    if (luogoScelto) {
+        status.textContent = '';
+        mostraPosizione(...luogoScelto);
+        return;
+    }
+    status.textContent = "Scrivi dove e scegli un posto dall'elenco";
+    document.querySelector('gmp-basic-place-autocomplete')?.focus();
+});
 
 /** Carica la ricerca luoghi di Google, solo la prima volta che serve */
 async function caricaCercaLuogo() {
@@ -1530,14 +1548,16 @@ async function caricaCercaLuogo() {
                 const luogo = new Place({ id: place.id });
                 await luogo.fetchFields({ fields: ['location'] });
                 if (ricerca !== ricercaPosizione) return;
-                await mostraPosizione(
-                    luogo.location.lat(),
-                    luogo.location.lng()
-                );
+                luogoScelto = [luogo.location.lat(), luogo.location.lng()];
+                await mostraPosizione(...luogoScelto);
             } catch (err) {
                 console.log(err);
                 status.textContent = 'Non riesco a trovare il posto, riprova';
             }
+        });
+        // sta cercando altro: il posto di prima non vale più
+        input.addEventListener('input', () => {
+            luogoScelto = null;
         });
         input.addEventListener('gmp-error', (e) => {
             console.log('gmp-error', e);
