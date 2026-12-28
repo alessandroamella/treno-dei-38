@@ -48,6 +48,17 @@ app.get('/config/mapbox', (_req, res) => {
     return res.json({ accessToken: MAPBOX_ACCESS_TOKEN });
 });
 
+// key pubblica per forza (gira nel browser): è limitata al dominio del sito
+app.get('/config/google-maps', (_req, res) => {
+    const { GOOGLE_MAPS_BROWSER_KEY } = process.env;
+    if (!GOOGLE_MAPS_BROWSER_KEY) {
+        logger.error('Env GOOGLE_MAPS_BROWSER_KEY non specificata');
+        return res.sendStatus(500);
+    }
+
+    return res.json({ key: GOOGLE_MAPS_BROWSER_KEY });
+});
+
 app.get('/treno', async (req, res) => {
     let treno = req.query.treno;
     if (typeof treno !== 'string') treno = '2463';

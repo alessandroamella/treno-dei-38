@@ -1193,8 +1193,10 @@ const AGENCY_COLORS = { seta: '#173863', tper: '#c8102e' };
 let fermateMap;
 let fermateLayer;
 let posizioneLayer;
-/** Fermate già disegnate, per non rifarle a ogni spostamento */
-const fermateDisegnate = new Set();
+/** Marker già disegnati, per non rifarli a ogni spostamento */
+const fermateDisegnate = new Map();
+/** Cambia a ogni ricerca: una risposta lenta non deve coprire la successiva */
+let ricercaPosizione = 0;
 let fermateVicineTimeout;
 
 /** @returns {Promise<FermataVicina[]>} */
@@ -1223,12 +1225,17 @@ function popupFermata(f) {
     info.textContent = `${f.agency.toUpperCase()} ${f.stopId}`;
     const linee = document.createElement('div');
     linee.textContent = f.lines.length ? `Linee: ${f.lines.join(', ')}` : '';
-    div.append(nome, info, linee);
+    const corse = document.createElement('div');
+    corse.className = 'anteprima-corse mt-2';
+    const scegli = document.createElement('div');
+    scegli.className = 'mt-2';
+    scegli.textContent = 'Dove la metto?';
+    div.append(nome, info, linee, corse, scegli);
 
     for (const cardNum of [1, 2]) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'btn btn-primary btn-sm mt-2 me-1';
+        btn.className = 'btn btn-primary btn-sm mt-1 me-1';
         btn.textContent = `Corsia ${cardNum}`;
         btn.addEventListener('click', () => scegliFermataVicina(f, cardNum));
         div.appendChild(btn);
@@ -1236,21 +1243,82 @@ function popupFermata(f) {
     return div;
 }
 
+/**
+ * Prossimi bus nel popup, per capire se è la fermata (e la direzione) giusta
+ * @param {FermataVicina} f
+ * @param {L.Popup} popup
+ */
+async function anteprimaCorse(f, popup) {
+    const div = popup.getContent().querySelector('.anteprima-corse');
+    div.textContent = 'Carico i prossimi bus...';
+    popup.update();
+    try {
+        const { data } = await axios.get('/bus', {
+            params: { q: f.stopId, agency: f.agency, limit: 3 },
+        });
+        const righe = data.map((c) => {
+            const riga = document.createElement('div');
+            const linea = document.createElement('strong');
+            linea.textContent = c.linea;
+            riga.append(
+                c.arrivoTempoReale || c.arrivoProgrammato,
+                ' ',
+                linea,
+                ` ${c.destinazione || ''}`
+            );
+            return riga;
+        });
+        div.replaceChildren(
+            ...(righe.length ? righe : ['Nessun bus in arrivo'])
+        );
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        div.textContent = 'Non riesco a caricare i prossimi bus';
+    }
+    // ricalcola le dimensioni e, se serve, sposta la mappa per farlo stare
+    if (popup.isOpen()) popup.update();
+}
+
+/** Va sulla fermata nella mappa e ne apre l'anteprima, da cui si conferma */
+function mostraFermataInMappa(f) {
+    const marker = fermateDisegnate.get(`${f.agency},${f.stopId}`);
+    fermateMap.closePopup();
+    fermateMap.off('moveend', apriAnteprima);
+    fermataDaAprire = marker;
+    fermateMap.on('moveend', apriAnteprima);
+    document
+        .getElementById('fermate-map')
+        .scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    fermateMap.flyTo([f.lat, f.lon], 17, { duration: 0.8 });
+}
+
+let fermataDaAprire;
+function apriAnteprima() {
+    fermateMap.off('moveend', apriAnteprima);
+    fermataDaAprire?.openPopup();
+}
+
 /** @param {FermataVicina[]} fermate */
 function disegnaFermate(fermate) {
     for (const f of fermate) {
         const key = `${f.agency},${f.stopId}`;
         if (fermateDisegnate.has(key)) continue;
-        fermateDisegnate.add(key);
-        L.circleMarker([f.lat, f.lon], {
+        const marker = L.circleMarker([f.lat, f.lon], {
             radius: 8,
             color: '#ffffff',
             weight: 2,
             fillColor: AGENCY_COLORS[f.agency],
             fillOpacity: 0.9,
         })
-            .bindPopup(() => popupFermata(f))
+            .bindPopup(popupFermata(f), {
+                minWidth: 230,
+                maxWidth: 230,
+                // non sotto ai pulsanti dello zoom
+                autoPanPaddingTopLeft: [50, 10],
+            })
+            .on('popupopen', (e) => anteprimaCorse(f, e.popup))
             .addTo(fermateLayer);
+        fermateDisegnate.set(key, marker);
     }
 }
 
@@ -1320,7 +1388,7 @@ function listaFermateVicine(fermate) {
             distanza.textContent = formattaDistanza(f.distance);
 
             btn.append(logo, testo, distanza);
-            btn.addEventListener('click', () => scegliFermataVicina(f, 1));
+            btn.addEventListener('click', () => mostraFermataInMappa(f));
             return btn;
         })
     );
@@ -1349,12 +1417,51 @@ function erroreGps(err) {
     return 'errore ambiguo, riprova';
 }
 
+/**
+ * Centra la mappa su un punto ed elenca le fermate più vicine
+ * @param {number} lat
+ * @param {number} lon
+ * @param {number} [accuracy] Metri, solo dal GPS
+ */
+async function mostraPosizione(lat, lon, accuracy) {
+    const ricerca = ++ricercaPosizione;
+    const pos = [lat, lon];
+
+    mostraFermateMap();
+    fermateMap.closePopup();
+    posizioneLayer.clearLayers();
+    if (accuracy) {
+        L.circle(pos, {
+            radius: accuracy,
+            weight: 1,
+            interactive: false,
+        }).addTo(posizioneLayer);
+    }
+    L.marker(pos, { interactive: false }).addTo(posizioneLayer);
+    fermateMap.setView(pos, 16);
+
+    try {
+        const fermate = await fetchFermateVicine({ lat, lon, limit: 5 });
+        if (ricerca !== ricercaPosizione) return;
+        disegnaFermate(fermate);
+        listaFermateVicine(fermate);
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        if (ricerca !== ricercaPosizione) return;
+        document.getElementById('gps-status').textContent =
+            'Non riesco a caricare le fermate, riprova';
+    }
+}
+
 async function fermateVicine() {
     const btn = document.getElementById('from-gps');
+    const icona = document.getElementById('from-gps-icona');
     const loading = document.getElementById('findgps-loading');
     const status = document.getElementById('gps-status');
+    const ricerca = ++ricercaPosizione;
 
     btn.disabled = true;
+    icona.style.display = 'none';
     loading.style.display = 'inline-block';
     status.textContent = 'Dimmi dove sei :))';
     cercaFermataModal.show();
@@ -1363,38 +1470,85 @@ async function fermateVicine() {
 
     try {
         const { latitude, longitude, accuracy } = await getCurrentPosition();
-        const pos = [latitude, longitude];
-
-        posizioneLayer.clearLayers();
-        L.circle(pos, {
-            radius: accuracy,
-            weight: 1,
-            interactive: false,
-        }).addTo(posizioneLayer);
-        L.marker(pos, { title: 'Sei qui', interactive: false }).addTo(
-            posizioneLayer
-        );
-        fermateMap.setView(pos, 16);
+        // nel frattempo è stato cercato un luogo
+        if (ricerca !== ricercaPosizione) return;
         status.textContent = `👌 trovato (± ${Math.round(accuracy)} m)`;
-
-        try {
-            const fermate = await fetchFermateVicine({
-                lat: latitude,
-                lon: longitude,
-                limit: 5,
-            });
-            disegnaFermate(fermate);
-            listaFermateVicine(fermate);
-        } catch (err) {
-            console.log(err?.response?.data || err);
-            status.textContent = 'Non riesco a caricare le fermate, riprova';
-        }
+        await mostraPosizione(latitude, longitude, accuracy);
     } catch (err) {
         console.log(err);
-        status.innerHTML = erroreGps(err);
+        if (ricerca === ricercaPosizione) status.innerHTML = erroreGps(err);
     } finally {
         btn.disabled = false;
+        icona.style.display = '';
         loading.style.display = 'none';
+    }
+}
+
+let cercaLuogoCaricato = false;
+
+/** Carica la ricerca luoghi di Google, solo la prima volta che serve */
+async function caricaCercaLuogo() {
+    if (cercaLuogoCaricato) return;
+    cercaLuogoCaricato = true;
+
+    const div = document.getElementById('cerca-luogo');
+    try {
+        const { key } = (await axios.get('/config/google-maps')).data;
+        await new Promise((resolve, reject) => {
+            window.googleMapsPronto = resolve;
+            const script = document.createElement('script');
+            script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams(
+                {
+                    key,
+                    libraries: 'places',
+                    language: 'it',
+                    region: 'IT',
+                    loading: 'async',
+                    callback: 'googleMapsPronto',
+                }
+            )}`;
+            script.onerror = () =>
+                reject(new Error('Google Maps non caricato'));
+            document.head.appendChild(script);
+        });
+        const { BasicPlaceAutocompleteElement, Place } =
+            await google.maps.importLibrary('places');
+
+        const input = new BasicPlaceAutocompleteElement({
+            includedRegionCodes: ['it'],
+            // tra Modena e Bologna, ma solo come preferenza
+            locationBias: { center: { lat: 44.57, lng: 11.13 }, radius: 40000 },
+        });
+        input.placeholder = 'Inserisci dove';
+        // sul telefono la scritta non ci starebbe
+        input.noInputIcon = true;
+        input.addEventListener('gmp-select', async ({ place }) => {
+            const status = document.getElementById('gps-status');
+            const ricerca = ++ricercaPosizione;
+            status.textContent = '';
+            try {
+                const luogo = new Place({ id: place.id });
+                await luogo.fetchFields({ fields: ['location'] });
+                if (ricerca !== ricercaPosizione) return;
+                await mostraPosizione(
+                    luogo.location.lat(),
+                    luogo.location.lng()
+                );
+            } catch (err) {
+                console.log(err);
+                status.textContent = 'Non riesco a trovare il posto, riprova';
+            }
+        });
+        input.addEventListener('gmp-error', (e) => {
+            console.log('gmp-error', e);
+            document.getElementById('gps-status').textContent =
+                'La ricerca del posto non funziona, usa il nome della fermata';
+        });
+        div.replaceChildren(input);
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        // al prossimo giro riprova
+        cercaLuogoCaricato = false;
     }
 }
 
@@ -1402,7 +1556,10 @@ document.getElementById('from-gps').addEventListener('click', fermateVicine);
 // Leaflet deve conoscere le dimensioni, che ci sono solo a modal aperto
 document
     .querySelector('.cerca-fermata-modal')
-    .addEventListener('shown.bs.modal', () => fermateMap?.invalidateSize());
+    .addEventListener('shown.bs.modal', () => {
+        fermateMap?.invalidateSize();
+        caricaCercaLuogo();
+    });
 
 function isBefore(hhmmStr, before) {
     const thisDate = parseHHMM(hhmmStr);
