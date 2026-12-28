@@ -340,11 +340,11 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
 
         if (f.transitato) {
             li.style.fontWeight = 600;
-            li.style.backgroundColor = '#e9f5df';
+            li.style.backgroundColor = 'var(--fermata-transitata)';
         } else if (f.soppressa) {
             li.style.textDecoration = 'line-through';
-            li.style.backgroundColor = '#f0b9b9';
-        } else li.style.backgroundColor = '#eef5df';
+            li.style.backgroundColor = 'var(--fermata-soppressa)';
+        } else li.style.backgroundColor = 'var(--fermata-prevista)';
 
         document.getElementById('fermate').appendChild(li);
     }
@@ -961,7 +961,9 @@ async function loadTrips(line, tripId, minutesDelay) {
                     const transited = isBefore(e.realTime, beforeOne?.realTime);
                     return `
                     <li class="list-group-item btn" style="text-align: left;${
-                        !transited ? '   background-color: lightgray;' : ''
+                        !transited
+                            ? '   background-color: var(--fermata-passata);'
+                            : ''
                     }" onclick="tripModal.hide();bus(1, ${
                         e.stop.stop_id
                     }, undefined, '${e.stop.stop_name}');"><strong>${
@@ -1505,7 +1507,7 @@ async function notizie() {
             card.classList.add(
                 'card',
                 'border-0',
-                'bg-light',
+                'bg-body-tertiary',
                 'me-2',
                 'mb-2',
                 'pt-2',
@@ -1598,7 +1600,7 @@ async function notizie() {
             cardBody.appendChild(cardDesc);
 
             const cardText = document.createElement('p');
-            cardText.classList.add('card-text', 'text-secondary', 'mb-1');
+            cardText.classList.add('card-text', 'text-body-secondary', 'mb-1');
             cardText.textContent =
                 // dateFns.format(n.date, "DD/MM/YYYY") + " - " + n.agency;
                 dateFns.format(n.date, 'DD/MM/YYYY') +
