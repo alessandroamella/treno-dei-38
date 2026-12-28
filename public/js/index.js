@@ -60,18 +60,36 @@ function getRecenti() {
     }
 }
 
-/** @param {Recente} recente */
-function salvaRecente({ tipo, id, nome }) {
-    const recenti = [
-        { tipo, id, nome },
-        ...getRecenti().filter((r) => r.tipo !== tipo || r.id !== id),
-    ].slice(0, MAX_RECENTI);
+/** @param {Recente[]} recenti */
+function setRecenti(recenti) {
     try {
         localStorage.setItem(RECENTI_KEY, JSON.stringify(recenti));
     } catch (err) {
         console.log(err);
     }
     mostraRecenti();
+}
+
+/** @param {Recente} recente */
+function altriRecenti({ tipo, id }) {
+    return getRecenti().filter((r) => r.tipo !== tipo || r.id !== id);
+}
+
+/** @param {Recente} recente */
+function salvaRecente({ tipo, id, nome }) {
+    setRecenti(
+        [{ tipo, id, nome }, ...altriRecenti({ tipo, id })].slice(
+            0,
+            MAX_RECENTI
+        )
+    );
+}
+
+/** @param {Recente} recente */
+function rimuoviRecente(recente) {
+    setRecenti(altriRecenti(recente));
+    // il menu resta aperto ma cambia altezza
+    bootstrap.Dropdown.getInstance('#dropdownMenuButton1')?.update();
 }
 
 /** Mette le ultime ricerche in cima alle funzioni veloci */
@@ -83,7 +101,7 @@ function mostraRecenti() {
         ...getRecenti().map((r) => {
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'dropdown-item';
+            btn.className = 'dropdown-item text-truncate';
             btn.textContent = `${r.tipo === 'stazione' ? '🚉' : '🚏'} ${r.nome}`;
             btn.addEventListener('click', () => {
                 salvaRecente(r);
@@ -91,9 +109,21 @@ function mostraRecenti() {
                 else bus(1, r.id);
             });
 
+            const cestino = document.createElement('button');
+            cestino.type = 'button';
+            cestino.className = 'btn btn-sm me-2';
+            cestino.textContent = '🗑️';
+            cestino.title = 'Rimuovi dalle ultime ricerche';
+            cestino.setAttribute('aria-label', `Rimuovi ${r.nome}`);
+            cestino.addEventListener('click', (e) => {
+                // altrimenti il menu si chiude
+                e.stopPropagation();
+                rimuoviRecente(r);
+            });
+
             const li = document.createElement('li');
-            li.className = 'recente';
-            li.append(btn);
+            li.className = 'recente d-flex align-items-center';
+            li.append(btn, cestino);
             return li;
         })
     );
