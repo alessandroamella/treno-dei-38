@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { CronJob } from 'cron';
 import express from 'express';
 import moment from 'moment';
@@ -18,6 +17,7 @@ import Trenitalia from './Trenitalia';
 import { logger } from './utils/logger';
 import { mapLimit } from './utils/mapLimit';
 import StopSearcher from './utils/StopSearcher';
+import { leggiHtmlVersionato } from './utils/versionaAsset';
 
 import './config';
 import {
@@ -33,8 +33,9 @@ const app = express();
 
 app.use(express.static('public'));
 
-app.get('/', (_req, res) => {
-    res.sendFile(path.join(process.cwd(), './index.html'));
+app.get('/', async (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.type('html').send(await leggiHtmlVersionato('index.html'));
 });
 
 app.get('/config/mapbox', (_req, res) => {
@@ -298,7 +299,7 @@ app.get('/news', async (req, res) => {
     }
 });
 
-app.get('/geolocation/:password', (req, res) => {
+app.get('/geolocation/:password', async (req, res) => {
     const { PASSWORD } = process.env;
     if (!PASSWORD) {
         logger.error('Env PASSWORD non specificata');
@@ -311,7 +312,8 @@ app.get('/geolocation/:password', (req, res) => {
         return res.sendStatus(401);
     }
 
-    res.sendFile(path.join(process.cwd(), './geolocation.html'));
+    res.set('Cache-Control', 'no-cache');
+    res.type('html').send(await leggiHtmlVersionato('geolocation.html'));
 });
 
 app.get('/fermatetrip', async (req, res) => {
