@@ -1,6 +1,6 @@
 import { CronJob } from 'cron';
 import express from 'express';
-import moment from 'moment';
+import moment from 'moment-timezone';
 import { Server } from 'socket.io';
 import {
     type AgencyType,
@@ -12,6 +12,7 @@ import type News from './interfaces/News';
 import type Position from './interfaces/Position';
 import SanCesario from './SanCesario';
 import Seta from './Seta';
+import { aggiornaOrariSeta, archivioSeta } from './Seta/Orari';
 import Tper, { isTperStop, type TperStop } from './Tper';
 import Trenitalia from './Trenitalia';
 import { logger } from './utils/logger';
@@ -328,37 +329,78 @@ app.get('/geolocation/:password', async (req, res) => {
 });
 
 app.get('/fermatetrip', async (req, res) => {
-    const { trip, minutesDelay } = req.query;
+    const { trip } = req.query;
 
     if (typeof trip !== 'string') {
         return res.sendStatus(400);
     }
 
-    const stops = await t.caricaFermateDaTrip(
-        trip,
-        typeof minutesDelay === 'string' && /^\+?\d+$/.test(minutesDelay)
-            ? Number(minutesDelay)
-            : 0
-    );
+    const seta = archivioSeta(trip);
+    const fermate = seta
+        ? seta.fermateCorsa(trip)
+        : await t.caricaFermateDaTrip(trip);
 
-    if (!stops) {
-        logger.error('stops for caricaFermateDaTrip in /fermatetrip falsy');
-        return res.sendStatus(500);
+    if (!fermate.length) {
+        logger.warn(`Nessuna fermata per la corsa ${trip}`);
+        return res.sendStatus(404);
     }
 
-    logger.debug(`Ricerca fermate trip ${stops.length} risultati`);
-
     return res.json(
-        stops.map((s) => ({
-            ...s,
-            scheduledTime:
-                s.scheduledTime /*.tz("Europe/Rome")*/
-                    .format('HH:mm'),
-            realTime:
-                s.realTime /*.tz("Europe/Rome")*/
-                    ?.format('HH:mm'),
+        fermate.map((f) => ({
+            stop: { stop_id: f.id, stop_name: f.nome },
+            scheduledTime: f.ora,
         }))
     );
+});
+
+/** Tutte le partenze di un giorno da una o più fermate, dagli orari ufficiali */
+app.get('/orari/:fermate', async (req, res) => {
+    const oggi = moment().tz('Europe/Rome').format('YYYY-MM-DD');
+    const data = req.query.data ?? oggi;
+    if (
+        typeof data !== 'string' ||
+        !moment(data, 'YYYY-MM-DD', true).isValid()
+    ) {
+        return res.sendStatus(400);
+    }
+
+    const fermate = [
+        ...new Set(req.params.fermate.split(',').map((e) => e.trim())),
+    ].slice(0, 20);
+    const archivi = await Promise.all(
+        fermate.map(async (id) => ({
+            id,
+            agency: archivioSeta(id) ? 'seta' : 'tper',
+            orari: archivioSeta(id) ?? (await Tper.orari()),
+        }))
+    );
+    if (!archivi.some(({ orari }) => orari.pronto)) {
+        return res.sendStatus(503);
+    }
+
+    // con più fermate vale il periodo coperto da tutte
+    const periodi = archivi
+        .map(({ orari }) => orari.periodo())
+        .filter((p) => p !== null);
+    const iso = (d: string) => moment(d, 'YYYYMMDD').format('YYYY-MM-DD');
+
+    return res.json({
+        data,
+        da: iso(
+            periodi
+                .map((p) => p.da)
+                .sort()
+                .at(-1) as string
+        ),
+        a: iso(periodi.map((p) => p.a).sort()[0]),
+        partenze: archivi
+            .flatMap(({ id, agency, orari }) =>
+                orari
+                    .partenze(id, data.replaceAll('-', ''))
+                    .map((p) => ({ ...p, agency, fermata: id }))
+            )
+            .sort((a, b) => a.ora.localeCompare(b.ora)),
+    });
 });
 
 app.all('/*all', (_req, res) => {
@@ -375,6 +417,7 @@ Tper.preload().catch((err) => {
     logger.error('TPER preload failed:');
     logger.error(err);
 });
+aggiornaOrariSeta();
 
 let lastPosition: Position;
 
@@ -414,18 +457,12 @@ io.on('connection', (socket) => {
     });
 });
 
-// refresh TPER cache chron job
+// orari e fermate nuovi ogni notte
 CronJob.from({
-    cronTime: '0 0 0 * * *',
+    cronTime: '0 30 3 * * *',
     onTick: async () => {
-        try {
-            logger.info('Tper reloading cache job');
-            await Tper.forceReloadCache();
-            logger.info('TPER cache reloaded');
-        } catch (err) {
-            logger.error('TPER force reload job failed:');
-            logger.error(err);
-        }
+        await Promise.all([Tper.aggiorna(), aggiornaOrariSeta()]);
+        logger.info('Orari TPER e SETA controllati');
     },
     start: true,
     timeZone: 'Europe/Rome',

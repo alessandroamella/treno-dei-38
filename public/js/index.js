@@ -386,6 +386,8 @@ async function treno(numTreno, idOrigine, dataPartenzaMs) {
  */
 
 const busInterval = {};
+/** Ultima richiesta per corsia: una fermata più vecchia non copre la nuova */
+const busRichiesta = { 1: 0, 2: 0 };
 
 /**
  * @param {string | string[]} fermata
@@ -569,8 +571,12 @@ async function bus(
     // tripModal.hide();
     isLoading = true; // use this externally
 
+    if (!isRefresh) busRichiesta[cardNum]++;
+    const richiesta = busRichiesta[cardNum];
+
     if (!isRefresh) {
         if (!nomeFermata) await infoFermata(fermata, cardNum);
+        if (richiesta !== busRichiesta[cardNum]) return;
 
         if (busInterval[cardNum]) {
             clearInterval(busInterval[cardNum]);
@@ -588,6 +594,7 @@ async function bus(
         try {
             data = await fetchStop(fermataValue);
         } catch (err) {
+            if (richiesta !== busRichiesta[cardNum]) return;
             if (isRefresh) {
                 // tieni gli orari vecchi e riprova al prossimo giro
                 console.log(err?.response?.data || err);
@@ -606,6 +613,7 @@ async function bus(
     }
 
     // nel frattempo è stata scelta un'altra fermata
+    if (richiesta !== busRichiesta[cardNum]) return;
     if (
         isRefresh &&
         document.getElementById(`fermata-bus-${cardNum}`).value !== fermataValue
@@ -658,6 +666,7 @@ async function bus(
  * @param {number} cardNum
  */
 async function infoFermata(stopId, cardNum) {
+    const richiesta = busRichiesta[cardNum];
     document.getElementById(`nome-corsia-${cardNum}`).innerHTML = loadingHTML;
 
     /** @type {Fermata} */
@@ -666,12 +675,13 @@ async function infoFermata(stopId, cardNum) {
         data = (await axios.get(`/fermata/${stopId}`)).data;
         if (!data) throw new Error('Stop is null');
     } catch (err) {
+        if (richiesta !== busRichiesta[cardNum]) return;
         console.log(err?.response?.data || err);
         document.getElementById(`nome-corsia-${cardNum}`).textContent = stopId;
         return;
     }
 
-    // console.log(data);
+    if (richiesta !== busRichiesta[cardNum]) return;
 
     document.getElementById(`nome-corsia-${cardNum}`).textContent =
         data.stopName;
@@ -911,105 +921,179 @@ async function tabellone(stazione) {
 let isViewingTripModal = false;
 
 /**
- * Returns an object representing a trip with the given ID.
- *
- * @async
- * @function
- * @param {string} tripId - The ID of the trip to retrieve.
- * @param {number} minutesDelay - The number of minutes of delay for the trip.
- * @param {Date} scheduledTime - The date representing the scheduled arrival time.
- * @returns {Promise<object>} An object representing the requested trip, containing trip details and delay information.
+ * Fermate di una corsa
+ * @param {string} line
+ * @param {string} tripId
+ * @param {number} minutesDelay
+ * @param {boolean} [soloOrari] Corsa di un altro giorno: niente fermate "passate"
  */
-async function loadTrips(line, tripId, minutesDelay) {
+async function loadTrips(line, tripId, minutesDelay, soloOrari = false) {
+    const titolo = document.querySelector('.trip-modal-title');
+    const body = document.querySelector('.trip-modal-body');
+    titolo.textContent = 'Caricamento fermate...';
+    body.innerHTML = loadingHTML;
     tripModal.show();
-
     isViewingTripModal = true;
 
-    document.querySelector('.trip-modal-title').textContent =
-        'Caricamento fermate...';
-
-    document.querySelector('.trip-modal-body').innerHTML = loadingHTML;
-    // tripModal.show();
-
-    /** @type {TripStop[]} */
+    /** @type {{stop: {stop_id: string, stop_name: string}, scheduledTime: string}[]} */
     let data;
     try {
-        data = (
-            await axios.get('/fermatetrip', {
-                params: {
-                    trip: tripId,
-                    minutesDelay: 0,
-                },
-            })
-        ).data;
+        data = (await axios.get('/fermatetrip', { params: { trip: tripId } }))
+            .data;
     } catch (err) {
         alert(err?.response?.data || err);
         isViewingTripModal = false;
         return tripModal.hide();
     }
 
-    // this is terrible but we have to make it work
-    data = data.map((e) => ({
-        ...e,
-        realTime: formattaData(
-            dateFns.addMinutes(parseHHMM(e.scheduledTime), minutesDelay),
+    const lista = document.createElement('ul');
+    lista.className = 'list-group';
+    let precedente;
+    for (const { stop, scheduledTime } of data) {
+        const realTime = formattaData(
+            dateFns.addMinutes(parseHHMM(scheduledTime), minutesDelay),
             false
-        ),
-    }));
+        );
+        const daFare = soloOrari || isBefore(realTime, precedente);
+        precedente = realTime;
 
-    console.log('loadTrips', data);
-
-    document.querySelector('.trip-modal-title').textContent =
-        `Fermate di sto ${line}`;
-    document.querySelector('.trip-modal-body').innerHTML = `
-        <ul class="list-group">
-            ${data
-                .map((e, i) => {
-                    const beforeOne = i > 0 ? data[i - 1] : null;
-                    const transited = isBefore(e.realTime, beforeOne?.realTime);
-                    return `
-                    <li class="list-group-item btn" style="text-align: left;${
-                        !transited
-                            ? '   background-color: var(--fermata-passata);'
-                            : ''
-                    }" onclick="tripModal.hide();bus(1, ${
-                        e.stop.stop_id
-                    }, undefined, '${e.stop.stop_name}');"><strong>${
-                        e.stop.stop_name
-                    }</strong> ${e.stop.stop_id}
-                    <span class="float-end">${
-                        e.realTime &&
-                        e.realTime !== e.scheduledTime &&
-                        transited
-                            ? `<span style="text-decoration: line-through;" class="me-1">${formattaData(
-                                  parseHHMM(e.scheduledTime)
-                              )}</span><span style="font-weight: 600;">${
-                                  // parseHHMM(
-                                  e.realTime
-                                  //   )
-                              }</span>`
-                            : `<span style="${
-                                  e.realTime && e.realTime !== e.scheduledTime
-                                      ? ''
-                                      : 'font-weight: 600;'
-                              }">${
-                                  // formattaData(parseHHMM(
-                                  e.scheduledTime
-                                  // ))
-                              }</span>`
-                    }</span>
-                    </li>
-            `;
-                })
-                .join('')}
-        </ul>
-    `;
-    // tripModal.show();
+        const li = document.createElement('li');
+        li.className = 'list-group-item btn text-start';
+        if (!daFare) li.style.backgroundColor = 'var(--fermata-passata)';
+        const nome = document.createElement('strong');
+        nome.textContent = stop.stop_name;
+        const ora = document.createElement('span');
+        ora.className = 'float-end';
+        const programmata = document.createElement('span');
+        programmata.textContent = scheduledTime;
+        ora.append(programmata);
+        if (realTime !== scheduledTime && daFare) {
+            programmata.className = 'me-1 text-decoration-line-through';
+            const reale = document.createElement('strong');
+            reale.textContent = realTime;
+            ora.append(reale);
+        } else if (realTime === scheduledTime) {
+            programmata.style.fontWeight = 600;
+        }
+        li.append(nome, ` ${stop.stop_id}`, ora);
+        li.addEventListener('click', () => {
+            tripModal.hide();
+            bus(1, stop.stop_id, undefined, stop.stop_name);
+        });
+        lista.append(li);
+    }
+    titolo.textContent = `Fermate di sto ${line}`;
+    body.replaceChildren(lista);
 
     isViewingTripModal = false;
 
     refresh();
 }
+
+const orariModal = new bootstrap.Modal(document.querySelector('.orari-modal'));
+const orariData = document.getElementById('orari-data');
+const orariLinea = document.getElementById('orari-linea');
+let orariFermate = '';
+let orariPartenze = [];
+/** Cambia a ogni richiesta: una risposta lenta non copre la successiva */
+let orariRichiesta = 0;
+
+const oggiISO = () => dateFns.format(new Date(), 'YYYY-MM-DD');
+
+function disegnaOrari() {
+    const oggi = orariData.value === oggiISO();
+    const adesso = formattaData(new Date(), false);
+    const partenze = orariPartenze.filter(
+        (p) => !orariLinea.value || p.linea === orariLinea.value
+    );
+    document.getElementById('orari-messaggio').textContent = partenze.length
+        ? ''
+        : 'Nessuna partenza in questo giorno';
+
+    let prossima;
+    document.getElementById('orari-lista').replaceChildren(
+        ...partenze.map((p) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className =
+                'list-group-item list-group-item-action d-flex align-items-center gap-2';
+            const ora = document.createElement('strong');
+            ora.textContent = p.ora;
+            const logo = document.createElement('img');
+            logo.src = `/img/${p.agency}.png`;
+            logo.alt = p.agency.toUpperCase();
+            logo.style.cssText = 'object-fit: contain; width: 1rem;';
+            const linea = document.createElement('strong');
+            linea.textContent = p.linea;
+            const destinazione = document.createElement('span');
+            destinazione.className = 'text-wrap';
+            destinazione.textContent = p.destinazione || '';
+            btn.append(ora, logo, linea, destinazione);
+            if (oggi && p.ora < adesso) btn.classList.add('opacity-50');
+            else prossima ??= btn;
+            btn.addEventListener('click', () => {
+                orariModal.hide();
+                loadTrips(p.linea, p.corsa, 0, !oggi);
+            });
+            return btn;
+        })
+    );
+    // la prima ancora da passare in cima, senza dover scorrere
+    if (oggi) prossima?.scrollIntoView({ block: 'start' });
+}
+
+async function caricaOrari() {
+    const richiesta = ++orariRichiesta;
+    const messaggio = document.getElementById('orari-messaggio');
+    document.getElementById('orari-lista').replaceChildren();
+    messaggio.textContent = 'Carico gli orari...';
+    try {
+        const { data } = await axios.get(
+            `/orari/${encodeURIComponent(orariFermate)}`,
+            { params: { data: orariData.value } }
+        );
+        if (richiesta !== orariRichiesta) return;
+        orariData.min = oggiISO();
+        orariData.max = data.a;
+        orariPartenze = data.partenze;
+
+        const scelta = orariLinea.value;
+        const linee = [...new Set(orariPartenze.map((p) => p.linea))].sort(
+            (a, b) => a.localeCompare(b, 'it', { numeric: true })
+        );
+        orariLinea.replaceChildren(
+            new Option('Tutte le linee', ''),
+            ...linee.map((l) => new Option(`Linea ${l}`, l))
+        );
+        orariLinea.value = linee.includes(scelta) ? scelta : '';
+        disegnaOrari();
+    } catch (err) {
+        console.log(err?.response?.data || err);
+        if (richiesta !== orariRichiesta) return;
+        messaggio.textContent = 'Non riesco a caricare gli orari, riprova';
+    }
+}
+
+/** Tutte le partenze dalla fermata aperta in una corsia */
+// biome-ignore lint/correctness/noUnusedVariables: chiamata da HTML
+function mostraOrari(cardNum) {
+    orariFermate = document
+        .getElementById(`fermata-bus-${cardNum}`)
+        .value.trim();
+    const nome = document
+        .getElementById(`nome-corsia-${cardNum}`)
+        .textContent.trim();
+    document.getElementById('orari-titolo').textContent = `Orari ${nome}`;
+    orariData.value = oggiISO();
+    orariLinea.replaceChildren(new Option('Tutte le linee', ''));
+    orariModal.show();
+    caricaOrari();
+}
+
+orariData.addEventListener('change', () => {
+    if (orariData.value) caricaOrari();
+});
+orariLinea.addEventListener('change', disegnaOrari);
 
 // biome-ignore lint/correctness/noUnusedVariables: chiamata da HTML
 function trenoModal(numTreno, idOrigine) {

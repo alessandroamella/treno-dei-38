@@ -70,4 +70,6 @@ Dalle API qui sopra un GTFS completo non esce: ci sono fermate, linee, percorsi 
 - GTFS-Realtime di Modena: `https://proxy.busone.app/seta-mo/gtfs-rt/vehicle-positions.pb` e `trip-updates.pb`
 - Condizioni: `https://proxy.busone.app/seta-mo/readme`. È gratis solo per uso non commerciale, e chi lo scarica in automatico deve identificarsi con gli header `X-BusOne-Client` e `X-BusOne-Use`.
 
+Il sito li usa per "Tutti gli orari" (`GET /orari/{fermate}?data=YYYY-MM-DD`), insieme al GTFS di TPER. Li ricontrolla ogni notte e li tiene in `data/gtfs-*.sqlite`: se li cancelli, li riscarica al riavvio. Il nome mandato a BusOne si imposta con `BUSONE_CLIENT` nel `.env`.
+
 Gli id delle fermate sono gli stessi di SETA. Il `trip_id` è il `journey_code` senza la parte in mezzo: `MO2-Di-269-6355037` diventa `MO2-6355037`. In una prova sui tre bacini tutti i 105 bus in giro avevano la loro corsa nel GTFS, e i 468 orari programmati confrontati erano identici.
